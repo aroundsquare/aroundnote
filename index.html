@@ -257,7 +257,10 @@ let deleted = LS.get('foldnote.deleted', {});
 let cur = null, q = '', filtered = [], openLi = null;
 const byId = id => notes.find(n => n.id === id);
 function saveLocal() { LS.set('foldnote.notes', notes); LS.set('foldnote.deleted', deleted); LS.set('foldnote.settings', settings); }
-const saveLocalSoon = later(saveLocal, 400);
+const saveLocalSoon = later(saveLocal, 1200);
+const flushAll = () => { saveLocal(); try { LS.set('aroundnote.history', hist); } catch (e) {} };
+addEventListener('pagehide', flushAll);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAll(); });
 
 /* ---------- the editor: one native editable block per line ----------
    Typing is left entirely to the browser, so autocorrect, smart punctuation,
@@ -281,7 +284,7 @@ function setText(text) {
 let active = null;
 const shown = new WeakMap();
 const mk = s => `<span class="m-mk">${esc(s)}</span>`;
-const INLINE = /(`+)([^`]+?)\1|(\*\*|__)(?=\S)(.+?)(?<=\S)\3|(?<![\w*])(\*|_)(?=[^\s*_])(.+?)(?<=\S)\5(?![\w*])|\[([^\]]+)\]\(([^)\s]+)\)/g;
+const INLINE = /(`+)([^`]{1,300}?)\1|(\*\*|__)(?=\S)(.{1,300}?)(?<=\S)\3|(?<![\w*])(\*|_)(?=[^\s*_])(.{1,300}?)(?<=\S)\5(?![\w*])|\[([^\]]{1,300})\]\(([^)\s]{1,500})\)/g;
 function inlineHTML(t) {
   let out = '', i = 0, hit = false;
   for (const m of t.matchAll(INLINE)) {
@@ -306,7 +309,7 @@ function renderLine(d) {
   if (d === active) return;
   const t = d.textContent;
   if (shown.get(d) === t) return;
-  const h = d.classList.contains('code') || !t ? null : inlineHTML(t);
+  const h = d.classList.contains('code') || !t || t.length > 3000 ? null : inlineHTML(t);
   if (h === null) { if (hasSpans(d)) { if (t) d.textContent = t; else d.innerHTML = '<br>'; } }
   else if (d.innerHTML !== h) d.innerHTML = h;
   shown.set(d, t);
@@ -403,8 +406,14 @@ function blockLines(el) {
   if (out.length > 1 && out[out.length - 1] === '\u0001') out.pop();
   return out.map(l => l.replace(/\u0001/g, ''));
 }
-function normalize() {
-  if (!irregular()) return;
+function irregularNear() {
+  if (doc.childNodes.length !== doc.children.length) return true;
+  const d = caretLine(); if (!d) return irregular();
+  for (const x of [d.previousElementSibling, d, d.nextElementSibling]) if (x && (x.nodeName !== 'DIV' || !inlineOk(x, true))) return true;
+  return false;
+}
+function normalize(local) {
+  if (!(local ? irregularNear() : irregular())) return;
   const keep = new Set(lines().filter(d => folded.has(d)).map(d => d.textContent));
   const s = getSelection();
   if (s.rangeCount && doc.contains(s.focusNode)) {
@@ -495,6 +504,7 @@ function continueList() {
   document.execCommand('insertText', false, m[1] + mark + ' ' + (m[5] ? '[ ] ' : ''));
 }
 let busy = false;
+const FAST = /^(insertText|insertReplacementText|insertCompositionText|insertParagraph|deleteContentBackward|deleteContentForward|deleteWordBackward|deleteWordForward|deleteSoftLineBackward)$/;
 /* Tab / Shift-Tab: headings gain or lose a #, list items and lines indent or outdent */
 function rangeIn(d, from, to) {
   const r = document.createRange(), w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
@@ -586,7 +596,7 @@ doc.addEventListener('input', e => {
   if (busy) return;
   busy = true;
   try {
-    normalize();
+    normalize(FAST.test(e.inputType || '') && doc.children.length > 150);
     if (e.inputType === 'insertParagraph') continueList();
     if (!e.isComposing) syncActive();
     decorate(); revealCaret();
@@ -599,7 +609,24 @@ doc.addEventListener('paste', e => {
   e.preventDefault();
   const sr = getSelection().rangeCount && getSelection().getRangeAt(0);
   if (sr && !sr.collapsed && !guard(sr.startContainer, sr.startOffset, sr.endContainer, sr.endOffset, false, 'insertFromPaste')) return;
-  document.execCommand('insertText', false, t);
+  const text = t.replace(/\r\n?/g, '\n');
+  if (text.length < 4000 && (text.match(/\n/g) || []).length < 40) { document.execCommand('insertText', false, text); return; }
+  /* big paste: build the lines directly (much faster than the browser's own insert) */
+  const n = byId(cur); if (n) snap(n.id, n.title, n.body);
+  if (sr && !sr.collapsed) document.execCommand('delete');
+  const d = caretLine() || doc.lastElementChild, c = caretPos() || {line: lines().indexOf(d), col: d ? d.textContent.length : 0};
+  const before = d ? d.textContent.slice(0, c.col) : '', after = d ? d.textContent.slice(c.col) : '';
+  const parts = text.split('\n'); parts[0] = before + parts[0];
+  const endCol = parts[parts.length - 1].length; parts[parts.length - 1] += after;
+  const frag = document.createDocumentFragment();
+  for (const l of parts) { const div = document.createElement('div'); if (l) div.textContent = l; else div.innerHTML = '<br>'; frag.appendChild(div); }
+  const at = lines().indexOf(d);
+  if (d) d.replaceWith(frag); else doc.appendChild(frag);
+  active = null; decorate();
+  const last = at + parts.length - 1; setCaret(last, endCol);
+  const ld = lines()[last]; if (ld) ld.scrollIntoView({block: 'nearest'});
+  changed();
+  setStatus(null, `Pasted ${parts.length} lines · undo from History if needed`);
 });
 doc.addEventListener('drop', e => {
   const t = e.dataTransfer && e.dataTransfer.getData('text/plain');
@@ -787,7 +814,7 @@ $('#panel').addEventListener('click', e => {
 });
 
 /* ---------- list ---------- */
-const snip = b => b.replace(/^#+\s*/gm, '').replace(/[*_`>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140);
+const snip = b => b.slice(0, 1500).replace(/^#+\s*/gm, '').replace(/[*_`>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140);
 function when(ms) {
   const d = new Date(ms), now = new Date();
   if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
@@ -1465,7 +1492,7 @@ async function dbxSync() {
     if (again) { again = false; setTimeout(dbxSync, 300); }
   }
 }
-const dbxSoon = later(dbxSync, 1500);
+const dbxSoon = later(dbxSync, 4000);
 function dbxDialog(msg) {
   const on = !!dbx.tok;
   openDlg(`<h2>Dropbox<button class="btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></h2>
@@ -1480,7 +1507,7 @@ function dbxDialog(msg) {
     <p class="hint">If connecting doesn't come back here, <a href="#" id="dbxcode">use a code instead</a>.</p>
     <div id="codebox" hidden><div class="grid"><label class="w">Code <input type="text" id="dbxpaste" placeholder="Paste the code from Dropbox" autocapitalize="off" spellcheck="false"></label></div><div class="row"><button class="pill go" id="dbxuse">Connect</button></div></div>`}
   ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}
-  <p class="hint">App version 10</p>`);
+  <p class="hint">App version 11</p>`);
 }
 function cleanFolder(v) { v = '/' + String(v || '').trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); return v === '/' ? '/Aroundnote' : v; }
 async function afterConnect() {
