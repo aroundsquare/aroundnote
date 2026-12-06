@@ -53,6 +53,13 @@ button,input,select{font:inherit;color:inherit}
 .btn:hover{background:var(--sel);color:var(--ink)}
 .btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .btn.plus{background:var(--bg);border:1px solid var(--line);min-width:44px;font-size:20px}
+.item.pressed{background:var(--sel);transform:scale(.98);transition:transform .15s}
+#menu{position:fixed;z-index:30;min-width:200px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.22);padding:4px;display:flex;flex-direction:column}
+#menu[hidden]{display:none}
+#menu .mt{font-size:12px;color:var(--muted);padding:8px 12px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+#menu button{border:0;background:transparent;text-align:left;padding:11px 12px;border-radius:8px;font-size:16px;cursor:pointer;min-height:44px}
+#menu button:hover,#menu button:focus-visible{background:var(--sel)}
+#menu .danger{color:#dc322f}
 #handle{background:var(--side);border-right:1px solid var(--line);cursor:col-resize;touch-action:none;display:flex;align-items:center;justify-content:center}
 #handle:hover,#handle.drag{background:var(--sel)}
 #handle i{display:block;width:3px;height:36px;border-radius:2px;background:var(--line)}
@@ -60,7 +67,6 @@ button,input,select{font:inherit;color:inherit}
 <aside id="side">
   <div class="sbox">
     <input id="q" type="search" placeholder="Search or create" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="go" aria-label="Search or create a note">
-    <button class="btn plus" id="new" title="New note" aria-label="New note">+</button>
   </div>
   <ul id="list" aria-label="Notes"></ul>
   <div class="foot">
@@ -797,12 +803,56 @@ qIn.addEventListener('keydown', e => {
 });
 let lastTap = {};
 list.addEventListener('click', e => {
+  if (Date.now() - menuAt < 600) return;
   const li = e.target.closest('.item'); if (!li) return;
   const id = li.dataset.id, now = Date.now();
   if (lastTap.id === id && now - lastTap.t < 400) { lastTap = {}; openNote(id, {edit: true}); setFocus(true); }
   else { lastTap = {id, t: now}; openNote(id, {edit: !isPhone()}); }
 });
-$('#new').addEventListener('click', () => createNote(q));
+
+/* long-press (or right-click) menu on a note in the list */
+let menuAt = 0, press = null;
+const menu = document.createElement('div'); menu.id = 'menu'; menu.hidden = true; menu.setAttribute('role', 'menu'); document.body.appendChild(menu);
+const ITEMS = [['edit', 'Edit'], ['full', 'Full screen'], ['rename', 'Rename'], ['share', 'Share'], ['copy', 'Copy text'], ['dup', 'Duplicate'], ['hist', 'History'], ['del', 'Delete']];
+function openMenu(id, x, y) {
+  const n = byId(id); if (!n) return;
+  menuAt = Date.now();
+  menu.dataset.id = id;
+  menu.innerHTML = `<div class="mt">${esc(n.title || 'Untitled')}</div>` + ITEMS.map(([k, l]) => `<button role="menuitem" data-a="${k}"${k === 'del' ? ' class="danger"' : ''}>${l}</button>`).join('');
+  menu.hidden = false;
+  const w = menu.offsetWidth, h = menu.offsetHeight, vw = innerWidth, vh = parseFloat(getComputedStyle(html).getPropertyValue('--vh')) || innerHeight;
+  menu.style.left = Math.max(8, Math.min(x - w / 2, vw - w - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(y + 12, vh - h - 8)) + 'px';
+  list.querySelectorAll('.item').forEach(li => li.classList.toggle('pressed', li.dataset.id === id));
+}
+function closeMenu() { if (menu.hidden) return; menu.hidden = true; list.querySelectorAll('.pressed').forEach(li => li.classList.remove('pressed')); }
+list.addEventListener('touchstart', e => {
+  const li = e.target.closest('.item'); if (!li || e.touches.length !== 1) return;
+  const t = e.touches[0];
+  press = {id: li.dataset.id, x: t.clientX, y: t.clientY, timer: setTimeout(() => { openMenu(li.dataset.id, press.x, press.y); press = null; }, 480)};
+}, {passive: true});
+list.addEventListener('touchmove', e => { if (!press) return; const t = e.touches[0]; if (Math.hypot(t.clientX - press.x, t.clientY - press.y) > 10) { clearTimeout(press.timer); press = null; } }, {passive: true});
+list.addEventListener('touchend', e => { if (press) { clearTimeout(press.timer); press = null; } else if (Date.now() - menuAt < 600) e.preventDefault(); });
+list.addEventListener('contextmenu', e => { const li = e.target.closest('.item'); if (!li) return; e.preventDefault(); if (menu.hidden) openMenu(li.dataset.id, e.clientX, e.clientY); });
+document.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && Date.now() - menuAt > 400) closeMenu(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+list.addEventListener('scroll', closeMenu, {passive: true});
+menu.addEventListener('click', async e => {
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const id = menu.dataset.id, n = byId(id), a = b.dataset.a;
+  closeMenu(); if (!n) return;
+  if (a === 'edit') { openNote(id, {edit: true}); }
+  else if (a === 'full') { openNote(id, {edit: true}); setFocus(true); }
+  else if (a === 'rename') { openNote(id); titleIn.focus(); titleIn.select(); }
+  else if (a === 'share') {
+    if (navigator.share) { try { await navigator.share({title: n.title, text: n.body}); } catch (err) {} }
+    else { try { await navigator.clipboard.writeText(n.body); setStatus(null, 'Copied — paste it anywhere'); } catch (err) { setStatus(null, 'Sharing is not available here'); } }
+  }
+  else if (a === 'copy') { try { await navigator.clipboard.writeText(n.body); setStatus(null, 'Copied'); } catch (err) { setStatus(null, 'Copy is not available here'); } }
+  else if (a === 'dup') { const now = Date.now(), c = Object.assign({}, n, {id: uid(), title: n.title + ' copy', created: now, modified: now}); notes.unshift(c); saveLocal(); queueWrite(c.id); renderList(); openNote(c.id); }
+  else if (a === 'hist') { openNote(id); histTab = 'note'; renderHistory(); }
+  else if (a === 'del') { openNote(id); ask(`Delete “${n.title || 'Untitled'}”?`, 'This removes it on every device.', 'Delete', () => { setFocus(false); deleteNote(id); }); }
+});
 
 titleIn.addEventListener('input', () => { const n = byId(cur); if (!n) return; n.title = titleIn.value; n.modified = Date.now(); saveLocalSoon(); queueWrite(n.id, 900); renderSoon(); });
 titleIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doc.focus(); setCaret(0, 0); } });
@@ -1327,7 +1377,7 @@ function dbxDialog(msg) {
     <p class="hint">If connecting doesn't come back here, <a href="#" id="dbxcode">use a code instead</a>.</p>
     <div id="codebox" hidden><div class="grid"><label class="w">Code <input type="text" id="dbxpaste" placeholder="Paste the code from Dropbox" autocapitalize="off" spellcheck="false"></label></div><div class="row"><button class="pill go" id="dbxuse">Connect</button></div></div>`}
   ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}
-  <p class="hint">App version 4</p>`);
+  <p class="hint">App version 5</p>`);
 }
 function cleanFolder(v) { v = '/' + String(v || '').trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); return v === '/' ? '/Aroundnote' : v; }
 async function afterConnect() {
