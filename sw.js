@@ -1,6 +1,6 @@
 // Aroundnote offline cache: opens instantly from cache, then refreshes in the background
 // so the next launch picks up any new version.
-const CACHE = 'aroundnote-v1';
+const CACHE = 'aroundnote-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
