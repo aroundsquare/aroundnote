@@ -1009,7 +1009,7 @@ function zip(files) {
 let col = null, pending = 0, cloud = 'local';
 const remoteMod = {}, timers = {}, chains = {};
 const statusEl = $('#status');
-const LABEL = {dbx:'Dropbox · synced', dbxsync:'Syncing with Dropbox…', dbxoff:'Offline · saved here', dbxerr:'Dropbox needs attention', local:'On this device', connecting:'Connecting…', synced:'Synced', saving:'Saving…', offline:'Offline · saved here'};
+const LABEL = {dbx:'Dropbox · synced', dbxsync:'Syncing with Dropbox…', dbxoff:'Offline · saved here', dbxerr:'Dropbox: tap for details', local:'On this device', connecting:'Connecting…', synced:'Synced', saving:'Saving…', offline:'Offline · saved here'};
 let flash = null;
 function setStatus(k, msg) {
   if (k) cloud = k;
@@ -1282,6 +1282,14 @@ async function pushNote(n) {
   dbx.map[n.id] = {id: meta.id, path: meta.path_display, rev: meta.rev, synced: started};
 }
 let running = false, again = false;
+function describeErr(e) {
+  if (!e) return 'Unknown problem';
+  if (e.offline) return 'Could not reach Dropbox. Check the connection; notes are kept on this device meanwhile.';
+  if (e.auth) return 'Dropbox sign-in has expired. Disconnect and connect again.';
+  if (/missing_scope/.test(e.summary || '')) return 'The Dropbox app is missing a permission' + (e.error && e.error.required_scope ? ': ' + e.error.required_scope : '') + '. Tick it on the Permissions tab at dropbox.com/developers/apps, press Submit, then disconnect and connect again here.';
+  if (e instanceof Error) return e.message;
+  return 'Dropbox error ' + (e.status || '') + ' ' + (e.summary || '');
+}
 async function dbxSync() {
   if (!dbx.tok || !DBX_KEY) return;
   if (running) { again = true; return; }
@@ -1294,9 +1302,10 @@ async function dbxSync() {
       delete dbx.map[k];
     }
     dbx.last = Date.now(); setStatus('dbx');
+    dbx.err = '';
   } catch (e) {
-    setStatus(e && e.auth ? 'dbxerr' : 'dbxoff');
-    if (e && e.auth) setStatus(null, 'Reconnect Dropbox to keep syncing');
+    dbx.err = describeErr(e);
+    setStatus(e && e.offline ? 'dbxoff' : 'dbxerr');
   } finally {
     dbxSave(); saveLocal(); renderList();
     running = false;
@@ -1309,6 +1318,7 @@ function dbxDialog(msg) {
   openDlg(`<h2>Dropbox<button class="btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></h2>
   ${on ? `<p>Syncing your notes as plain text files in <b>${esc(dbx.folder)}</b>${dbx.email ? ` for ${esc(dbx.email)}` : ''}.</p>
     <p class="hint">${dbx.last ? 'Last synced ' + esc(vDate(dbx.last)) + '.' : 'Not synced yet.'} Notes also stay on this device, so you can keep writing offline.</p>
+    ${dbx.err ? `<p class="hint" style="color:var(--accent)">${esc(dbx.err)}</p>` : ''}
     <div class="row"><button class="pill go" id="dbxnow">Sync now</button><button class="pill" id="dbxoff">Disconnect</button></div>`
   : `<p>Keep your notes as plain text files in your Dropbox, synced between your devices.</p>
     <div class="grid"><label class="w">Folder <input type="text" id="dbxfolder" value="${esc(dbx.folder)}" autocapitalize="off" spellcheck="false"></label></div>
@@ -1324,6 +1334,7 @@ async function afterConnect() {
   dbxSave(); setStatus(null, 'Dropbox connected'); await dbxSync();
 }
 $('#dbxbtn').addEventListener('click', () => dbxDialog());
+statusEl.addEventListener('click', () => { if (dbx.tok) dbxDialog(); });
 $('#panel').addEventListener('click', async e => {
   const id = e.target.id;
   if (id === 'dbxgo') { dbx.folder = cleanFolder($('#dbxfolder').value); dbxSave(); location.href = await dbxAuthURL(true); }
@@ -1333,7 +1344,7 @@ $('#panel').addEventListener('click', async e => {
     const w = window.open(url, '_blank'); if (!w) location.href = url;
   }
   else if (id === 'dbxuse') { try { await dbxExchange($('#dbxpaste').value); closeDlg(); await afterConnect(); } catch (err) { dbxDialog(err.message || 'That code did not work'); $('#codebox') && ($('#codebox').hidden = false); } }
-  else if (id === 'dbxnow') { closeDlg(); dbx.cursor = null; dbxSync(); }
+  else if (id === 'dbxnow') { dbx.cursor = null; await dbxSync(); dbxDialog(); }
   else if (id === 'dbxoff') { dbx.tok = null; dbx.cursor = null; dbx.map = {}; dbx.email = ''; dbxSave(); closeDlg(); setStatus('local'); }
 });
 async function dbxInit() {
