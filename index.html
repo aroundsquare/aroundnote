@@ -1,0 +1,1159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fdf6e3">
+<title>Aroundnote</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Aroundnote">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: quiet writing tool, nothing between you and the words
+   IDEA: Notational Velocity's search-or-create list over FoldingText's folding page
+   PICTURE: the text column itself; full-screen mode leaves only that column
+   COLOUR and TYPE: Solarized light/dark by default, every token user-editable; Futura Medium (Jost fallback)
+   LAYOUT: list | draggable divider | note; on phones list above note, NV-style */
+:root{--bg:#fdf6e3;--side:#eee8d5;--ink:#657b83;--muted:#93a1a1;--head:#268bd2;--accent:#cb4b16;--link:#6c71c4;--sel:#e3dcc3;--list:#2aa198;
+  --font:"Futura","Jost",sans-serif;--weight:500;--size:18px;--lh:1.6;--measure:40em;--line:color-mix(in srgb,var(--ink) 16%,transparent);--sideW:300px;--listH:40%}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+#list,.item,.btn,#bar,.foot{touch-action:manipulation}
+html,body{height:100%}
+body{margin:0;height:var(--vh,100dvh);overflow:hidden;display:grid;grid-template-columns:var(--sideW) 7px minmax(0,1fr);grid-template-rows:minmax(0,1fr);background:var(--bg);color:var(--ink);font:var(--weight) 15px/1.4 var(--font);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+::selection{background:var(--sel)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#side{background:var(--side);display:flex;flex-direction:column;min-height:0;padding-top:env(safe-area-inset-top);padding-left:env(safe-area-inset-left)}
+.sbox{display:flex;gap:6px;padding:12px 12px 8px}
+#q{flex:1;font-size:16px;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);-webkit-appearance:none;appearance:none}
+#q:focus{outline:none;border-color:var(--muted)}
+#q::placeholder{color:var(--muted)}
+#list{flex:1;overflow:auto;margin:0;padding:0 6px 8px;list-style:none;overscroll-behavior:contain}
+.item{padding:9px 12px;border-radius:8px;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.item+.item{margin-top:1px}
+.item.sel{background:var(--sel)}
+.item .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.item .s{color:var(--muted);font-size:13px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px}
+.item .d{color:var(--muted);font-size:12px;margin-top:3px}
+.none{padding:14px 12px;color:var(--muted);font-size:14px}
+.foot{display:flex;flex-wrap:wrap;align-items:center;gap:2px;padding:6px 8px;border-top:1px solid var(--line)}
+#status{margin-left:auto;font-size:12px;color:var(--muted);padding:0 6px;white-space:nowrap}
+.btn{min-height:36px;min-width:36px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:14px}
+.btn:hover{background:var(--sel);color:var(--ink)}
+.btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.btn.plus{background:var(--bg);border:1px solid var(--line);min-width:44px;font-size:20px}
+#handle{background:var(--side);border-right:1px solid var(--line);cursor:col-resize;touch-action:none;display:flex;align-items:center;justify-content:center}
+#handle:hover,#handle.drag{background:var(--sel)}
+#handle i{display:block;width:3px;height:36px;border-radius:2px;background:var(--line)}
+</style>
+<aside id="side">
+  <div class="sbox">
+    <input id="q" type="search" placeholder="Search or create" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="go" aria-label="Search or create a note">
+    <button class="btn plus" id="new" title="New note" aria-label="New note">+</button>
+  </div>
+  <ul id="list" aria-label="Notes"></ul>
+  <div class="foot">
+    <button class="btn" id="appear" title="Themes"><svg viewBox="0 0 24 24"><path d="M4 19 9.5 5h1L16 19M6.5 13.5h7"/><path d="M17 19v-6m0 0c0-1.5 1-2.5 2.5-2.5S21 11 21 12"/></svg>Themes</button>
+    <button class="btn" id="imp" title="Import .txt and .md files"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Import</button>
+    <button class="btn" id="expall" title="Export all notes as a .zip" hidden><svg viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 20h14"/></svg>Export</button>
+    <span id="status">On this device</span>
+    <input type="file" id="file" multiple accept=".md,.markdown,.txt,.text,.zip,text/plain,text/markdown,application/zip" hidden>
+  </div>
+</aside>
+<div id="handle" role="separator" aria-label="Drag to resize the list"><i></i></div>
+
+<style>
+#main{position:relative;display:flex;flex-direction:column;min-height:0;padding-top:env(safe-area-inset-top);padding-right:env(safe-area-inset-right)}
+#bar{display:flex;align-items:center;gap:2px;padding:4px 8px 4px 14px;background:var(--bg);transition:opacity .25s}
+#title{flex:1;border:0;background:transparent;font-size:15px;font-weight:600;padding:8px 2px;color:var(--muted)}
+#title:focus{outline:none;color:var(--ink)}
+#ed{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;cursor:text}
+#empty{position:absolute;inset:0;display:none;place-items:center;text-align:center;color:var(--muted);padding:24px;background:var(--bg)}
+#empty b{display:block;font-size:22px;color:var(--ink);font-weight:600;margin-bottom:6px}
+#main.blank #empty{display:grid}
+#main.blank #bar{visibility:hidden}
+
+/* the page */
+#doc{position:relative;max-width:var(--measure);margin:0 auto;padding:18px 24px 45vh 40px;min-height:100%;outline:none;white-space:pre-wrap;overflow-wrap:break-word;font-family:var(--font);font-weight:var(--weight);font-size:var(--size);line-height:var(--lh);color:var(--ink);caret-color:var(--accent);cursor:text}
+#doc:focus,#doc:focus-visible{outline:none}
+#doc>div{position:relative}
+#doc.empty::before{content:"Start writing…";position:absolute;color:var(--muted);pointer-events:none}
+#doc .h{color:var(--head);font-weight:600}
+#doc .h1{font-size:1.5em;line-height:1.3;padding-top:.3em}
+#doc .h2{font-size:1.28em;line-height:1.35;padding-top:.2em}
+#doc .h3{font-size:1.1em}
+#doc .h::before{content:"\25BE";position:absolute;left:-36px;width:30px;text-align:center;font-size:24px;line-height:inherit;color:var(--muted);opacity:.6;cursor:pointer;-webkit-user-select:none;user-select:none}
+#doc .h:hover::before{opacity:1}
+#doc .folded::before{content:"\25B8";color:var(--accent);opacity:1}
+#doc .folded::after{content:"\2026";margin-left:.45em;padding:0 .5em;border-radius:6px;background:var(--sel);color:var(--accent);font-size:.75em;vertical-align:.12em}
+#doc .hid{display:none}
+#doc .li{color:var(--list)}
+#doc .m-st{font-weight:700}
+#doc .m-em{font-style:italic}
+#doc .m-mk{color:var(--muted);font-weight:400;font-style:normal}
+#doc .m-ic{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-size:.88em;color:var(--accent)}
+#doc .m-ln{color:var(--link)}
+#doc .m-lu{color:var(--muted);font-size:.85em}
+#doc .q{color:var(--muted);font-style:italic}
+#doc .code{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-size:.85em;color:var(--accent)}
+#doc .hr{color:var(--muted);letter-spacing:.3em}
+
+/* full-screen writing */
+body.focus{grid-template-columns:0 0 minmax(0,1fr)}
+body.focus #side,body.focus #handle{visibility:hidden}
+body.focus #bar{position:absolute;top:env(safe-area-inset-top);left:0;right:0;z-index:5;opacity:0}
+body.focus #bar:hover,body.focus #bar:focus-within{opacity:1}
+body.focus #doc{padding-top:14vh}
+#exitfs{display:none}
+body.focus #exitfs{display:inline-flex}
+body.focus #fs{display:none}
+
+@media (max-width:700px){
+  body{grid-template-columns:minmax(0,1fr);grid-template-rows:var(--listH) 22px minmax(0,1fr)}
+  body.kb{grid-template-rows:min(var(--listH),28%) 22px minmax(0,1fr)}
+  #side{padding-left:0}
+  #handle{cursor:row-resize;border-right:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  #handle i{width:40px;height:4px}
+  #main{padding-top:0}
+  .foot{position:fixed;left:0;right:0;bottom:0;z-index:8;background:var(--side);padding:4px 8px calc(4px + env(safe-area-inset-bottom));transition:transform .25s ease}
+  body.kb .foot,body.typing .foot,body.hidebar .foot,body.focus .foot{transform:translateY(110%)}
+  #list{padding-bottom:64px}
+  #doc{padding:10px 16px 45vh 36px}
+  body.focus{grid-template-columns:minmax(0,1fr);grid-template-rows:0 0 minmax(0,1fr)}
+  body.focus #main{padding-top:env(safe-area-inset-top)}
+  body.focus #bar{opacity:1;position:static}
+  body.focus #doc{padding-top:18px}
+  #expone{display:none}
+}
+</style>
+<main id="main" class="blank">
+  <div id="bar">
+    <input id="title" aria-label="Note title" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="next">
+    <button class="btn" id="expone" title="Export this note" hidden><svg viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 20h14"/></svg></button>
+    <button class="btn" id="hist" title="Version history" aria-label="Version history"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></button>
+    <button class="btn" id="del" title="Delete note" aria-label="Delete note"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2m-7 0 1 12h8l1-12"/></svg></button>
+    <button class="btn" id="fs" title="Full-screen writing (⇧⌘F)" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <button class="btn" id="exitfs" title="Leave full screen (Esc)" aria-label="Leave full screen"><svg viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
+  </div>
+  <div id="ed"><div id="doc" contenteditable="true" spellcheck="true" autocorrect="on" autocapitalize="sentences" role="textbox" aria-multiline="true" aria-label="Note text"></div></div>
+  <div id="empty"><div><b id="emptyT">No note selected</b><span id="emptyS">Type in the search box to find a note, or press Return to create one.</span></div></div>
+</main>
+
+<style>
+#dlg{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb,#000 35%,transparent);padding:16px}
+#dlg[hidden]{display:none}
+.panel{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(560px,100%);max-height:calc(var(--vh,100dvh) - 32px);overflow:auto;padding:20px 22px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.panel h2{margin:0 0 14px;font-size:21px;font-weight:600;display:flex;align-items:center}
+.panel h2 .btn{margin-left:auto}
+.panel h3{font-size:13px;font-weight:600;color:var(--muted);margin:18px 0 8px}
+.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.th{border:2px solid transparent;border-radius:10px;padding:12px;text-align:left;cursor:pointer;font-size:14px;box-shadow:inset 0 0 0 1px rgba(128,128,128,.25)}
+.th b{font-size:20px;margin-right:6px}
+.th.on{border-color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}
+.grid label{display:flex;align-items:center;gap:8px;font-size:14px}
+.grid label.w{grid-column:1/-1}
+.grid input[type=color]{width:36px;height:30px;border:1px solid var(--line);border-radius:6px;padding:0;background:none;flex:none}
+.grid input[type=text],.grid select{flex:1;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--bg);font-size:16px}
+.grid input[type=range]{flex:1;accent-color:var(--accent)}
+.grid output{width:52px;text-align:right;color:var(--muted);font-size:13px;white-space:nowrap}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.pill{border:1px solid var(--line);background:var(--side);border-radius:8px;padding:8px 14px;cursor:pointer;min-height:40px}
+.pill.go{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.hint{color:var(--muted);font-size:13px;margin:10px 0 0}
+.tabs{margin:0 0 10px}.tabs .pill.on{background:var(--bg);border-color:var(--accent);color:var(--ink)}
+.vlist{list-style:none;margin:0;padding:0;max-height:55vh;overflow:auto}
+.ver{display:block;width:100%;text-align:left;border:0;background:transparent;padding:10px 8px;border-radius:8px;cursor:pointer;border-bottom:1px solid var(--line)}
+.ver:hover{background:var(--sel)}.ver b{display:block;font-weight:600}.ver span{display:block;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv{white-space:pre-wrap;overflow-wrap:break-word;font:var(--weight) 15px/1.5 var(--font);background:var(--side);border-radius:8px;padding:12px 14px;max-height:50vh;overflow:auto;margin:0}
+@media (max-width:520px){.grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div id="dlg" hidden><div class="panel" role="dialog" aria-modal="true" id="panel"></div></div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const later = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const isPhone = () => matchMedia('(max-width:700px)').matches;
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+const html = document.documentElement;
+
+/* ---------- viewport (keeps the page above the iPhone keyboard) ---------- */
+const vv = window.visualViewport;
+function fit() { html.style.setProperty('--vh', (vv ? vv.height : innerHeight) + 'px'); if (vv && vv.offsetTop) scrollTo(0, 0); }
+if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+addEventListener('resize', fit); fit();
+
+/* ---------- themes ---------- */
+const BUILTIN = [
+  {id:'sol-light', name:'Solarized Light', builtin:true, bg:'#fdf6e3', side:'#eee8d5', ink:'#657b83', muted:'#93a1a1', head:'#268bd2', accent:'#cb4b16', link:'#6c71c4', list:'#2aa198', sel:'#e3dcc3', font:'Futura', customFont:'', weight:500, size:18, lh:1.6, measure:40},
+  {id:'sol-dark', name:'Solarized Dark', builtin:true, bg:'#002b36', side:'#073642', ink:'#839496', muted:'#586e75', head:'#268bd2', accent:'#b58900', link:'#6c71c4', list:'#2aa198', sel:'#0d4654', font:'Futura', customFont:'', weight:500, size:18, lh:1.6, measure:40}
+];
+const FONTS = {
+  'Futura':'"Futura","Futura PT","Jost",sans-serif',
+  'Avenir Next':'"Avenir Next","Avenir","Jost",sans-serif',
+  'Helvetica Neue':'"Helvetica Neue",Helvetica,Arial,sans-serif',
+  'Jost':'"Jost",sans-serif',
+  'System':'-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
+  'IBM Plex Mono':'"IBM Plex Mono",ui-monospace,Menlo,monospace',
+  'Georgia':'Georgia,"Times New Roman",serif',
+  'Custom':''
+};
+const COLORS = [['bg','Background'],['side','Sidebar'],['ink','Text'],['muted','Quiet text'],['head','Headings'],['accent','Accent & cursor'],['link','Links'],['list','Lists'],['sel','Selection']];
+
+let settings = Object.assign({themeId:'sol-light', custom:[], modified:0}, LS.get('foldnote.settings', {}));
+const allThemes = () => [...BUILTIN, ...settings.custom];
+const curTheme = () => allThemes().find(t => t.id === settings.themeId) || BUILTIN[0];
+function fontStack(t) {
+  if (t.font === 'Custom') { const f = String(t.customFont || '').replace(/["\\;{}<>]/g, '').trim(); return (f ? `"${f}",` : '') + '"Jost",sans-serif'; }
+  return FONTS[t.font] || FONTS.Futura;
+}
+function lum(hex) { const n = parseInt(String(hex).slice(1), 16); if (isNaN(n)) return 1; return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; }
+function applyTheme() {
+  const t = curTheme(), r = html.style;
+  for (const [k] of COLORS) r.setProperty('--' + k, t[k] || (k === 'list' ? t.link : t.ink));
+  r.setProperty('--font', fontStack(t));
+  r.setProperty('--weight', t.weight);
+  r.setProperty('--size', t.size + 'px');
+  r.setProperty('--lh', t.lh);
+  r.setProperty('--measure', t.measure + 'em');
+  r.colorScheme = lum(t.bg) < .45 ? 'dark' : 'light';
+  document.querySelector('meta[name=theme-color]').content = t.bg;
+}
+
+/* ---------- notes state ---------- */
+let notes = LS.get('foldnote.notes', []);
+let deleted = LS.get('foldnote.deleted', {});
+let cur = null, q = '', filtered = [];
+const byId = id => notes.find(n => n.id === id);
+function saveLocal() { LS.set('foldnote.notes', notes); LS.set('foldnote.deleted', deleted); LS.set('foldnote.settings', settings); }
+const saveLocalSoon = later(saveLocal, 400);
+
+/* ---------- the editor: one native editable block per line ----------
+   Typing is left entirely to the browser, so autocorrect, smart punctuation,
+   the double-space full stop, dictation and the edit menu all work as usual.
+   The script only adds a class to each line (heading, list, quote…). */
+const doc = $('#doc'), main = $('#main'), list = $('#list'), qIn = $('#q'), titleIn = $('#title');
+try { document.execCommand('defaultParagraphSeparator', false, 'div'); } catch (e) {}
+let folded = new WeakSet();
+const foldMem = {};
+const FENCE = /^\s*(```|~~~)/;
+const levelOf = t => { const m = /^(#{1,6})(\s|$)/.exec(t); return m ? m[1].length : 0; };
+const lines = () => [...doc.children];
+
+function setText(text) {
+  doc.innerHTML = String(text).split('\n').map(l => '<div>' + (l ? esc(l) : '<br>') + '</div>').join('');
+  folded = new WeakSet(); active = null;
+  decorate();
+}
+/* bold, italic, code and links: styled on every line except the one being typed in,
+   which stays plain so the keyboard's own editing is never disturbed */
+let active = null;
+const shown = new WeakMap();
+const mk = s => `<span class="m-mk">${esc(s)}</span>`;
+const INLINE = /(`+)([^`]+?)\1|(\*\*|__)(?=\S)(.+?)(?<=\S)\3|(?<![\w*])(\*|_)(?=[^\s*_])(.+?)(?<=\S)\5(?![\w*])|\[([^\]]+)\]\(([^)\s]+)\)/g;
+function inlineHTML(t) {
+  let out = '', i = 0, hit = false;
+  for (const m of t.matchAll(INLINE)) {
+    hit = true; out += esc(t.slice(i, m.index));
+    if (m[1]) out += mk(m[1]) + `<span class="m-ic">${esc(m[2])}</span>` + mk(m[1]);
+    else if (m[3]) out += mk(m[3]) + `<span class="m-st">${inlineHTML(m[4]) ?? esc(m[4])}</span>` + mk(m[3]);
+    else if (m[5]) out += mk(m[5]) + `<span class="m-em">${inlineHTML(m[6]) ?? esc(m[6])}</span>` + mk(m[5]);
+    else out += mk('[') + `<span class="m-ln">${esc(m[7])}</span>` + mk('](') + `<span class="m-lu">${esc(m[8])}</span>` + mk(')');
+    i = m.index + m[0].length;
+  }
+  return hit ? out + esc(t.slice(i)) : null;
+}
+function hasSpans(d) { return !!d.querySelector('span'); }
+function plain(d) {
+  if (!hasSpans(d)) return;
+  const all = lines(), i = all.indexOf(d), c = caretLine() === d ? caretPos() : null, t = d.textContent;
+  if (t) d.textContent = t; else d.innerHTML = '<br>';
+  shown.delete(d);
+  if (c) setCaret(i, c.col);
+}
+function renderLine(d) {
+  if (d === active) return;
+  const t = d.textContent;
+  if (shown.get(d) === t) return;
+  const h = d.classList.contains('code') || !t ? null : inlineHTML(t);
+  if (h === null) { if (hasSpans(d)) { if (t) d.textContent = t; else d.innerHTML = '<br>'; } }
+  else if (d.innerHTML !== h) d.innerHTML = h;
+  shown.set(d, t);
+}
+function syncActive() {
+  const d = document.activeElement === doc ? caretLine() : null;
+  if (d === active) { if (d && hasSpans(d)) plain(d); return; }
+  const old = active; active = d;
+  if (d) plain(d);
+  if (old && old.parentNode === doc) renderLine(old);
+}
+function getText() { return lines().map(d => d.textContent).join('\n').replace(/\u00a0/g, ' '); }
+
+function decorate() {
+  let fence = false, hideL = 0;
+  for (const d of doc.children) {
+    const t = d.textContent;
+    let cls = '', lvl = 0;
+    if (fence) { cls = 'code'; if (FENCE.test(t)) fence = false; }
+    else if (FENCE.test(t)) { cls = 'code'; fence = true; }
+    else if ((lvl = levelOf(t))) cls = 'h h' + lvl;
+    else if (/^\s*([-*+]|\d+[.)])\s/.test(t)) cls = 'li';
+    else if (/^\s*>/.test(t)) cls = 'q';
+    else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(t)) cls = 'hr';
+    if (hideL && lvl && lvl <= hideL) hideL = 0;
+    const hidden = hideL > 0;
+    if (lvl && folded.has(d)) { cls += ' folded'; if (!hidden) hideL = lvl; }
+    else if (!lvl) folded.delete(d);
+    if (hidden) cls += ' hid';
+    cls = cls.trim();
+    if (d.className !== cls) d.className = cls;
+  }
+  for (const d of doc.children) if (d !== active) renderLine(d);
+  doc.classList.toggle('empty', doc.children.length <= 1 && !doc.textContent);
+}
+
+/* caret helpers */
+function caretLine() {
+  const s = getSelection(); if (!s.rangeCount) return null;
+  let n = s.focusNode; if (!n || !doc.contains(n)) return null;
+  if (n === doc) return doc.children[Math.min(s.focusOffset, doc.children.length - 1)] || null;
+  while (n.parentNode !== doc) n = n.parentNode;
+  return n.nodeType === 1 ? n : null;
+}
+function caretPos() {
+  const d = caretLine(); if (!d) return null;
+  const s = getSelection(), r = document.createRange();
+  r.selectNodeContents(d);
+  try { r.setEnd(s.focusNode, s.focusOffset); } catch (e) { return {line: lines().indexOf(d), col: 0}; }
+  return {line: lines().indexOf(d), col: r.toString().length};
+}
+function setCaret(line, col) {
+  const all = lines(), d = all[Math.max(0, Math.min(line, all.length - 1))]; if (!d) return;
+  const r = document.createRange(), walker = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
+  let n, left = col, placed = false;
+  while ((n = walker.nextNode())) { if (left <= n.length) { r.setStart(n, left); placed = true; break; } left -= n.length; }
+  if (!placed) { r.selectNodeContents(d); r.collapse(false); if (d.lastChild && d.lastChild.nodeName === 'BR') r.setStartBefore(d.lastChild); }
+  r.collapse(true);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+}
+
+/* keep the structure as plain lines when the browser adds something else (paste, merges) */
+const BLOCK = /^(DIV|P|LI|UL|OL|H[1-6]|PRE|BLOCKQUOTE|SECTION|ARTICLE|TABLE|TR)$/;
+function inlineOk(el, top) {
+  for (const c of el.childNodes) {
+    if (c.nodeType === 3) { if (c.data.includes('\n')) return false; continue; }
+    if (top && c.nodeName === 'BR' && c === el.lastChild) continue;
+    if (c.nodeName === 'SPAN' && /^m-/.test(c.className) && !c.hasAttribute('style') && inlineOk(c, false)) continue;
+    return false;
+  }
+  return true;
+}
+function irregular() {
+  if (!doc.children.length) return true;
+  for (const n of doc.childNodes) {
+    if (n.nodeType !== 1 || n.nodeName !== 'DIV') return true;
+    if (!inlineOk(n, true)) return true;
+  }
+  return false;
+}
+function blockLines(el) {
+  const out = [''];
+  const walk = n => {
+    const kids = [...n.childNodes];
+    kids.forEach((c, i) => {
+      if (c.nodeType === 3) { const p = c.data.split('\n'); out[out.length - 1] += p[0]; for (let k = 1; k < p.length; k++) out.push(p[k]); }
+      else if (c.nodeType !== 1) return;
+      else if (c.nodeName === 'BR') { if (i !== kids.length - 1) out.push(''); }
+      else if (BLOCK.test(c.nodeName)) { const l = out[out.length - 1]; if (l !== '' && l !== '\u0001') out.push(''); walk(c); out.push('\u0001'); }
+      else walk(c);
+    });
+  };
+  walk(el);
+  if (out.length > 1 && out[out.length - 1] === '\u0001') out.pop();
+  return out.map(l => l.replace(/\u0001/g, ''));
+}
+function normalize() {
+  if (!irregular()) return;
+  const keep = new Set(lines().filter(d => folded.has(d)).map(d => d.textContent));
+  const s = getSelection();
+  if (s.rangeCount && doc.contains(s.focusNode)) {
+    const r = s.getRangeAt(0).cloneRange(); r.collapse(false);
+    r.insertNode(document.createTextNode('\uE000'));
+  }
+  let out = [];
+  for (const c of [...doc.childNodes]) {
+    if (c.nodeType === 3) out.push(...c.data.split('\n'));
+    else if (c.nodeName === 'BR') out.push('');
+    else if (c.nodeType === 1) out.push(...blockLines(c));
+  }
+  if (!out.length) out = [''];
+  let at = null;
+  out = out.map((l, i) => { const j = l.indexOf('\uE000'); if (j >= 0) { at = {line: i, col: j}; return l.replace(/\uE000/g, ''); } return l; });
+  setText(out.join('\n').replace(/\u00a0/g, ' '));
+  for (const d of lines()) if (keep.has(d.textContent) && levelOf(d.textContent)) folded.add(d);
+  decorate();
+  if (at) setCaret(at.line, at.col);
+}
+
+/* folding */
+function headingFor(d) {
+  for (let p = d; p; p = p.previousElementSibling) if (levelOf(p.textContent)) return p;
+  return null;
+}
+function revealCaret() {
+  const d = caretLine(); if (!d || !d.classList.contains('hid')) return;
+  let need = 7;
+  for (let p = d.previousElementSibling; p && need > 1; p = p.previousElementSibling) {
+    const l = levelOf(p.textContent);
+    if (l && l < need) { folded.delete(p); need = l; }
+  }
+  decorate();
+}
+function toggleFold(h, place) {
+  if (folded.has(h)) folded.delete(h); else folded.add(h);
+  decorate();
+  if (place || (document.activeElement === doc && (caretLine() || h).classList.contains('hid'))) setCaret(lines().indexOf(h), h.textContent.length);
+  rememberFolds();
+}
+function foldLevel(L) {
+  for (const d of lines()) { const l = levelOf(d.textContent); if (l && L && l >= L) folded.add(d); else folded.delete(d); }
+  decorate(); revealCaret(); rememberFolds();
+}
+function rememberFolds() { if (cur) foldMem[cur] = lines().filter(d => folded.has(d)).map(d => d.textContent); }
+function restoreFolds(id) {
+  const keep = new Set(foldMem[id] || []);
+  if (!keep.size) return;
+  for (const d of lines()) if (keep.has(d.textContent) && levelOf(d.textContent)) folded.add(d);
+  decorate();
+}
+function hashHit(d, x, y) {
+  const lvl = levelOf(d.textContent); if (!lvl) return false;
+  const tn = [...d.childNodes].find(c => c.nodeType === 3); if (!tn) return false;
+  const r = document.createRange(); r.setStart(tn, 0); r.setEnd(tn, Math.min(lvl, tn.length));
+  const b = r.getBoundingClientRect();
+  return x >= b.left - 42 && x <= b.right + 4 && y >= b.top - 6 && y <= b.bottom + 6;
+}
+function lineAt(e) { const t = e.target; return t && t.nodeType === 1 && t !== doc && t.closest ? t.closest('#doc > div') : null; }
+doc.addEventListener('pointerdown', e => {
+  if (e.button > 0) return;
+  const d = lineAt(e);
+  if (d && hashHit(d, e.clientX, e.clientY)) { e.preventDefault(); toggleFold(d, false); }
+});
+doc.addEventListener('touchstart', e => {
+  const d = lineAt(e), t = e.touches[0];
+  if (d && t && hashHit(d, t.clientX, t.clientY)) e.preventDefault();
+}, {passive: false});
+$('#ed').addEventListener('pointerdown', e => {
+  if (e.target.id === 'ed' && !main.classList.contains('blank')) { e.preventDefault(); doc.focus(); setCaret(doc.children.length - 1, 1e9); }
+});
+
+/* typing */
+function continueList() {
+  const d = caretLine(), p = d && d.previousElementSibling;
+  if (!p || d.textContent !== '') return;
+  const m = /^(\s*)([-*+]|(\d+)([.)]))\s+(\[[ xX]\]\s+)?/.exec(p.textContent);
+  if (!m) return;
+  if (p.textContent.trim() === m[0].trim()) {
+    document.execCommand('delete');
+    const r = document.createRange(); r.selectNodeContents(p);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    document.execCommand('delete');
+    return;
+  }
+  const mark = m[3] ? (+m[3] + 1) + m[4] : m[2];
+  document.execCommand('insertText', false, m[1] + mark + ' ' + (m[5] ? '[ ] ' : ''));
+}
+let busy = false;
+/* never let an edit remove text that is folded out of sight:
+   if it would, open the section instead and cancel the edit */
+function lineOf(node, off, end) {
+  if (!node) return null;
+  if (node === doc) { const k = doc.children; return k[Math.max(0, Math.min(end ? off - 1 : off, k.length - 1))] || null; }
+  while (node && node.parentNode !== doc) node = node.parentNode;
+  return node && node.nodeType === 1 ? node : null;
+}
+function colIn(line, node, off) { const r = document.createRange(); r.selectNodeContents(line); try { r.setEnd(node, off); } catch (e) { return 0; } return r.toString().length; }
+function ownerOf(x) { for (let p = x.previousElementSibling; p; p = p.previousElementSibling) if (!p.classList.contains('hid')) return folded.has(p) ? p : null; return null; }
+function guard(sc, so, ec, eo, collapsed, type) {
+  let a = lineOf(sc, so, false), b = lineOf(ec, eo, true);
+  if (!a || !b) return true;
+  let atZero = colIn(a, sc, so) === 0;
+  if (collapsed) {
+    if (/Backward/.test(type) && atZero) { a = a.previousElementSibling || a; atZero = false; }
+    else if (/Forward/.test(type) && colIn(b, ec, eo) >= b.textContent.length) b = b.nextElementSibling || b;
+    else return true;
+  }
+  const all = lines(), ia = all.indexOf(a), ib = all.indexOf(b);
+  if (ia < 0 || ib < ia) return true;
+  let bad = null;
+  for (let i = ia; i <= ib; i++) {
+    const x = all[i]; if (!x.classList.contains('hid')) continue;
+    const o = ownerOf(x), io = o ? all.indexOf(o) : -1;
+    if (!(io > ia || (io === ia && atZero))) { bad = o || x; break; }
+  }
+  if (!bad) return true;
+  for (let i = Math.max(0, all.indexOf(bad)); i <= ib; i++) folded.delete(all[i]);
+  decorate(); rememberFolds();
+  setStatus(null, 'Opened the folded section first');
+  return false;
+}
+doc.addEventListener('beforeinput', e => {
+  if (busy) return;
+  const t = e.inputType || '';
+  if (!/^(delete|insert)/.test(t)) return;
+  const r = (e.getTargetRanges && e.getTargetRanges()[0]) || (getSelection().rangeCount && getSelection().getRangeAt(0));
+  if (!r) return;
+  if (r.collapsed && t.startsWith('insert')) return;
+  if (!guard(r.startContainer, r.startOffset, r.endContainer, r.endOffset, r.collapsed, t)) e.preventDefault();
+});
+doc.addEventListener('input', e => {
+  if (busy) return;
+  busy = true;
+  try {
+    normalize();
+    if (e.inputType === 'insertParagraph') continueList();
+    if (!e.isComposing) syncActive();
+    decorate(); revealCaret();
+  } finally { busy = false; }
+  changed();
+});
+doc.addEventListener('paste', e => {
+  const t = e.clipboardData && e.clipboardData.getData('text/plain');
+  if (t == null) return;
+  e.preventDefault();
+  const sr = getSelection().rangeCount && getSelection().getRangeAt(0);
+  if (sr && !sr.collapsed && !guard(sr.startContainer, sr.startOffset, sr.endContainer, sr.endOffset, false, 'insertFromPaste')) return;
+  document.execCommand('insertText', false, t);
+});
+doc.addEventListener('drop', e => {
+  const t = e.dataTransfer && e.dataTransfer.getData('text/plain');
+  if (!t || (e.dataTransfer.types || []).includes('Files')) return;
+  setTimeout(() => { normalize(); decorate(); changed(); }, 0);
+});
+doc.addEventListener('keydown', e => {
+  const mod = e.metaKey || e.ctrlKey;
+  if (e.key === 'Enter' && !e.shiftKey && !mod && !e.isComposing) {
+    const d = caretLine(), sel = getSelection();
+    if (d && folded.has(d) && !d.classList.contains('hid') && sel.isCollapsed) {
+      const c = caretPos();
+      if (c && c.col >= d.textContent.length) {
+        /* Return at the end of a folded heading: keep it folded and start a new
+           heading of the same level after the hidden section */
+        e.preventDefault();
+        let last = d;
+        while (last.nextElementSibling && last.nextElementSibling.classList.contains('hid')) last = last.nextElementSibling;
+        const nd = document.createElement('div'), mk = '#'.repeat(levelOf(d.textContent)) + ' ';
+        nd.textContent = mk; last.after(nd);
+        decorate(); setCaret(lines().indexOf(nd), mk.length); nd.scrollIntoView({block: 'nearest'});
+        changed();
+        return;
+      }
+    }
+  }
+  if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); document.execCommand('insertParagraph'); return; }
+  if (e.key === 'Tab') { e.preventDefault(); document.execCommand('insertText', false, '\t'); return; }
+  if (e.key === 'Escape') { e.preventDefault(); if (document.body.classList.contains('focus')) setFocus(false); else { qIn.focus(); qIn.select(); } return; }
+  if (!mod) return;
+  const k = e.key.toLowerCase();
+  if (k === 'b' || k === 'i') { e.preventDefault(); const w = k === 'b' ? '**' : '*', s = getSelection().toString(); document.execCommand('insertText', false, w + s + w); return; }
+  if (k === 'u') { e.preventDefault(); return; }
+  if (k === '.') { e.preventDefault(); const h = headingFor(caretLine()); if (h) toggleFold(h, true); return; }
+  if (e.altKey && /^Digit[0-6]$/.test(e.code)) { e.preventDefault(); foldLevel(+e.code.slice(5)); return; }
+  if (e.shiftKey && k === 'f') { e.preventDefault(); setFocus(!document.body.classList.contains('focus')); }
+});
+document.addEventListener('selectionchange', () => { if (document.activeElement === doc) { revealCaret(); syncActive(); } });
+doc.addEventListener('focus', () => { if (isPhone()) document.body.classList.add('kb'); });
+doc.addEventListener('blur', () => { document.body.classList.remove('kb'); syncActive(); });
+/* bottom toolbar: hides while typing and when scrolling down, returns when scrolling up */
+const B = document.body;
+document.addEventListener('focusin', e => { if (isPhone() && e.target.matches && e.target.matches('#q,#title,#doc,.panel input')) B.classList.add('typing'); });
+document.addEventListener('focusout', () => setTimeout(() => { const a = document.activeElement; if (!a || !a.matches || !a.matches('#q,#title,#doc,.panel input')) B.classList.remove('typing'); }, 50));
+for (const el of [$('#ed'), list]) {
+  let y = 0;
+  el.addEventListener('scroll', () => {
+    const t = el.scrollTop;
+    if (t > y + 8 && t > 40) B.classList.add('hidebar');
+    else if (t < y - 8 || t <= 0) B.classList.remove('hidebar');
+    y = t;
+  }, {passive: true});
+}
+/* drag down through the text to put the keyboard away (like Notes) */
+let drag = null;
+$('#ed').addEventListener('touchstart', e => { drag = document.activeElement === doc && e.touches.length === 1 ? {x: e.touches[0].clientX, y: e.touches[0].clientY} : null; }, {passive: true});
+$('#ed').addEventListener('touchmove', e => {
+  if (!drag) return; const t = e.touches[0];
+  if (t.clientY - drag.y > 60 && Math.abs(t.clientX - drag.x) < 50) { drag = null; doc.blur(); }
+}, {passive: true});
+$('#ed').addEventListener('touchend', () => { drag = null; }, {passive: true});
+
+function changed() {
+  const n = byId(cur); if (!n) return;
+  const t = getText(); if (t === n.body) return;
+  if (n.body.trim().length > 10 && Date.now() - lastSnapT(n.id) > SNAP_EVERY) snap(n.id, n.title, n.body);
+  n.body = t; n.modified = Date.now();
+  saveLocalSoon(); queueWrite(n.id, 900); renderSoon();
+}
+
+/* ---------- version history ----------
+   A copy of each note is kept every few minutes while you write, before a
+   restore, before another device's change replaces it, and when it is deleted.
+   Up to 40 copies per note; deleted notes stay restorable for 30 days. */
+const SNAP_EVERY = 4 * 60e3, KEEP = 40, TRASH_DAYS = 30;
+let hist = LS.get('aroundnote.history', {});
+const histSaveSoon = later(() => LS.set('aroundnote.history', hist), 600);
+const lastSnapT = id => { const a = hist[id]; return a && a.length ? a[a.length - 1].t : 0; };
+function trimHist() {
+  let size = 0; const all = [];
+  for (const id in hist) for (const v of hist[id]) { size += v.body.length + 60; all.push([v.t, id, v]); }
+  if (size < 2.5e6) return;
+  all.sort((a, b) => a[0] - b[0]);
+  for (const [, id, v] of all) { if (size < 2.2e6) break; hist[id] = hist[id].filter(x => x !== v); size -= v.body.length + 60; if (!hist[id].length) delete hist[id]; }
+}
+function snap(id, title, body, t = Date.now()) {
+  if (!body) return;
+  const a = hist[id] || (hist[id] = []), last = a[a.length - 1];
+  if (last && last.body === body) return;
+  a.push({t, title: title || 'Untitled', body});
+  while (a.length > KEEP) a.shift();
+  trimHist(); histSaveSoon(); queueHist(id);
+}
+function pruneTrash() {
+  const cut = Date.now() - TRASH_DAYS * 864e5;
+  for (const id in hist) if (!byId(id) && deleted[id] && deleted[id] < cut) { delete hist[id]; queueHist(id); }
+}
+const histTimers = {}, histChains = {}, remoteHistT = {};
+function queueHist(id) { clearTimeout(histTimers[id]); histTimers[id] = setTimeout(() => flushHist(id), 2500); }
+function flushHist(id) {
+  if (!col) return;
+  histChains[id] = (histChains[id] || Promise.resolve()).then(async () => {
+    const out = []; let size = 0;
+    for (const v of (hist[id] || []).slice().reverse()) { size += v.body.length * 1.1 + 80; if (size > 200000) break; out.unshift(v); }
+    try { await col.doc('h-' + id).set({versions: out}); remoteHistT[id] = lastSnapT(id); } catch (e) {}
+  });
+}
+function mergeHist(id, versions) {
+  if (!Array.isArray(versions)) return;
+  const a = hist[id] || [], seen = new Set(a.map(v => v.t + ':' + v.body.length));
+  let added = false;
+  for (const v of versions) {
+    if (!v || typeof v.body !== 'string') continue;
+    const k = (+v.t || 0) + ':' + v.body.length;
+    if (!seen.has(k)) { a.push({t: +v.t || 0, title: String(v.title || 'Untitled'), body: v.body}); seen.add(k); added = true; }
+  }
+  remoteHistT[id] = Math.max(0, ...versions.map(v => +v?.t || 0));
+  if (!added) return;
+  a.sort((x, y) => x.t - y.t); while (a.length > KEEP) a.shift();
+  hist[id] = a; trimHist(); histSaveSoon();
+}
+
+const CLOCK = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>';
+const vDate = t => { const d = new Date(t), now = new Date(); const time = d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}); if (d.toDateString() === now.toDateString()) return 'Today, ' + time; const y = new Date(now); y.setDate(now.getDate() - 1); if (d.toDateString() === y.toDateString()) return 'Yesterday, ' + time; return d.toLocaleDateString([], {weekday: 'short', month: 'short', day: 'numeric'}) + ', ' + time; };
+const firstWords = b => snip(b).slice(0, 90) || 'Empty';
+let histTab = 'note';
+function trashList() {
+  pruneTrash();
+  return Object.keys(hist).filter(id => !byId(id) && deleted[id] && hist[id] && hist[id].length)
+    .map(id => ({id, t: deleted[id], v: hist[id][hist[id].length - 1]})).sort((a, b) => b.t - a.t);
+}
+function renderHistory() {
+  const n = byId(cur);
+  const tabs = `<div class="row tabs"><button class="pill${histTab === 'note' ? ' on' : ''}" data-tab="note">This note</button><button class="pill${histTab === 'trash' ? ' on' : ''}" data-tab="trash">Deleted notes</button></div>`;
+  let body = '';
+  if (histTab === 'note') {
+    const vs = n ? (hist[n.id] || []).filter(v => v.body !== n.body).slice().reverse() : [];
+    body = vs.length ? `<ul class="vlist">${vs.map(v => `<li><button class="ver" data-v="${v.t}"><b>${esc(vDate(v.t))}</b><span>${esc(firstWords(v.body))}</span></button></li>`).join('')}</ul>`
+      : `<p class="hint">Earlier versions of “${esc(n ? n.title : '')}” will appear here. Aroundnote keeps a copy every few minutes while you write, and before any restore.</p>`;
+  } else {
+    const ts = trashList();
+    body = ts.length ? `<ul class="vlist">${ts.map(x => `<li><button class="ver" data-d="${esc(x.id)}"><b>${esc(x.v.title)}</b><span>Deleted ${esc(vDate(x.t))}</span></button></li>`).join('')}</ul>`
+      : `<p class="hint">Nothing deleted in the last ${TRASH_DAYS} days.</p>`;
+  }
+  openDlg(`<h2>History<button class="btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></h2>${tabs}${body}`);
+}
+function previewVersion(v, label, action) {
+  openDlg(`<h2>${esc(label)}<button class="btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></h2>
+    <pre class="pv"></pre>
+    <div class="row"><button class="pill go" id="restore">${esc(action)}</button><button class="pill" id="hback">Back</button></div>`);
+  $('#panel').querySelector('.pv').textContent = v.body;
+}
+$('#hist').addEventListener('click', () => { histTab = 'note'; renderHistory(); });
+$('#panel').addEventListener('click', e => {
+  const tab = e.target.closest('[data-tab]');
+  if (tab) { histTab = tab.dataset.tab; renderHistory(); return; }
+  if (e.target.id === 'hback') { renderHistory(); return; }
+  const vb = e.target.closest('[data-v]');
+  if (vb) {
+    const n = byId(cur), v = n && (hist[n.id] || []).find(x => String(x.t) === vb.dataset.v); if (!v) return;
+    previewVersion(v, vDate(v.t), 'Restore this version');
+    $('#restore').onclick = () => {
+      snap(n.id, n.title, n.body);
+      n.body = v.body; n.modified = Date.now();
+      rememberFolds(); setText(n.body); restoreFolds(n.id);
+      saveLocal(); queueWrite(n.id); renderList(); closeDlg();
+      setStatus(null, 'Version restored');
+    };
+    return;
+  }
+  const db = e.target.closest('[data-d]');
+  if (db) {
+    const id = db.dataset.d, a = hist[id]; if (!a || !a.length) return;
+    const v = a[a.length - 1];
+    previewVersion(v, v.title, 'Restore note');
+    $('#restore').onclick = () => {
+      const now = Date.now(), nid = uid();
+      notes.unshift({id: nid, title: v.title, ext: 'txt', body: v.body, created: now, modified: now});
+      hist[nid] = a; delete hist[id]; histSaveSoon(); queueHist(nid); queueHist(id);
+      saveLocal(); queueWrite(nid); closeDlg();
+      q = ''; qIn.value = ''; renderList(); openNote(nid);
+      setStatus(null, 'Note restored');
+    };
+  }
+});
+
+/* ---------- list ---------- */
+const snip = b => b.replace(/^#+\s*/gm, '').replace(/[*_`>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140);
+function when(ms) {
+  const d = new Date(ms), now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+  return d.toLocaleDateString([], d.getFullYear() === now.getFullYear() ? {month:'short', day:'numeric'} : {year:'numeric', month:'short', day:'numeric'});
+}
+function renderList() {
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  filtered = notes.filter(n => !terms.length || terms.every(t => (n.title + '\n' + n.body).toLowerCase().includes(t)))
+                  .sort((a, b) => b.modified - a.modified);
+  list.innerHTML = filtered.map(n => `<li class="item${n.id === cur ? ' sel' : ''}" data-id="${esc(n.id)}"><div class="t">${esc(n.title || 'Untitled')}</div><div class="s">${esc(snip(n.body)) || '&nbsp;'}</div><div class="d">${when(n.modified)}</div></li>`).join('')
+    || `<li class="none">${q.trim() ? `No matches. Press Return to create “${esc(q.trim())}”.` : 'No notes yet. Type a title above and press Return.'}</li>`;
+}
+const renderSoon = later(renderList, 300);
+function markSel() { list.querySelectorAll('.item').forEach(li => li.classList.toggle('sel', li.dataset.id === cur)); const s = list.querySelector('.sel'); if (s) s.scrollIntoView({block:'nearest'}); }
+
+function openNote(id, {edit = false} = {}) {
+  const n = byId(id);
+  if (!n) { closeNote(); return; }
+  if (cur && cur !== id) rememberFolds();
+  if (cur !== id || getText() !== n.body) { setText(n.body); restoreFolds(id); $('#ed').scrollTop = 0; }
+  cur = id;
+  titleIn.value = n.title;
+  main.classList.remove('blank');
+  markSel();
+  if (edit) { doc.focus({preventScroll: true}); const c = caretLine(); if (!c) setCaret(0, 0); }
+}
+function closeNote(msgT, msgS) {
+  if (cur) rememberFolds();
+  cur = null; main.classList.add('blank');
+  $('#emptyT').textContent = msgT || 'No note selected';
+  $('#emptyS').textContent = msgS || 'Type in the search box to find a note, or press Return to create one.';
+  markSel();
+}
+function createNote(title) {
+  const now = Date.now();
+  const n = {id: uid(), title: (title || '').trim() || 'Untitled', ext: 'txt', body: '', created: now, modified: now};
+  notes.unshift(n); saveLocal(); queueWrite(n.id);
+  q = ''; qIn.value = ''; renderList();
+  openNote(n.id, {edit: true});
+  return n;
+}
+
+qIn.addEventListener('input', () => {
+  q = qIn.value; renderList();
+  const ql = q.trim().toLowerCase();
+  if (!ql) { markSel(); return; }
+  const m = filtered.find(n => n.title.toLowerCase().startsWith(ql));
+  if (m) openNote(m.id);
+  else closeNote(`Return creates “${q.trim()}”`, filtered.length ? `${filtered.length} other note${filtered.length > 1 ? 's' : ''} mention${filtered.length > 1 ? '' : 's'} it.` : 'No notes match yet.');
+});
+qIn.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (cur && filtered.some(n => n.id === cur)) openNote(cur, {edit: true});
+    else createNote(q);
+  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!filtered.length) return;
+    let i = filtered.findIndex(n => n.id === cur);
+    i = e.key === 'ArrowDown' ? Math.min(filtered.length - 1, i + 1) : Math.max(0, i - 1);
+    openNote(filtered[i].id);
+  } else if (e.key === 'Escape') {
+    q = ''; qIn.value = ''; renderList(); if (!cur && filtered[0]) openNote(filtered[0].id);
+  }
+});
+let lastTap = {};
+list.addEventListener('click', e => {
+  const li = e.target.closest('.item'); if (!li) return;
+  const id = li.dataset.id, now = Date.now();
+  if (lastTap.id === id && now - lastTap.t < 400) { lastTap = {}; openNote(id, {edit: true}); setFocus(true); }
+  else { lastTap = {id, t: now}; openNote(id, {edit: !isPhone()}); }
+});
+$('#new').addEventListener('click', () => createNote(q));
+
+titleIn.addEventListener('input', () => { const n = byId(cur); if (!n) return; n.title = titleIn.value; n.modified = Date.now(); saveLocalSoon(); queueWrite(n.id, 900); renderSoon(); });
+titleIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doc.focus(); setCaret(0, 0); } });
+
+function deleteNote(id) {
+  const old = byId(id); if (old) snap(id, old.title, old.body);
+  notes = notes.filter(n => n.id !== id); delete foldMem[id];
+  deleted[id] = Date.now(); saveLocal(); queueWrite(id);
+  cur = null; renderList();
+  if (filtered[0]) openNote(filtered[0].id); else closeNote();
+}
+$('#del').addEventListener('click', () => {
+  const n = byId(cur); if (!n) return;
+  ask(`Delete “${n.title || 'Untitled'}”?`, 'This removes it on every device.', 'Delete', () => { setFocus(false); deleteNote(n.id); });
+});
+
+/* ---------- divider between list and note ---------- */
+const handle = $('#handle');
+const lay = LS.get('aroundnote.layout', {sideW: 300, listH: 40});
+function applyLayout() { html.style.setProperty('--sideW', lay.sideW + 'px'); html.style.setProperty('--listH', lay.listH + '%'); }
+applyLayout();
+handle.addEventListener('pointerdown', e => {
+  e.preventDefault(); handle.setPointerCapture(e.pointerId); handle.classList.add('drag');
+  const move = ev => {
+    if (isPhone()) { const h = parseFloat(getComputedStyle(html).getPropertyValue('--vh')) || innerHeight; lay.listH = Math.round(Math.max(12, Math.min(80, (ev.clientY - 11) / h * 100))); }
+    else lay.sideW = Math.round(Math.max(200, Math.min(innerWidth * .6, ev.clientX - 3)));
+    applyLayout();
+  };
+  const up = () => { handle.classList.remove('drag'); handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up); LS.set('aroundnote.layout', lay); };
+  handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
+});
+
+/* ---------- full screen + back gesture ---------- */
+let wentFs = false;
+function setFocus(on) {
+  if (on && !cur) return;
+  document.body.classList.toggle('focus', on);
+  if (on && !isPhone()) {
+    try { const p = html.requestFullscreen && html.requestFullscreen(); if (p) p.then(() => { wentFs = true; }).catch(() => {}); } catch (e) {}
+  } else if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && wentFs) { wentFs = false; document.body.classList.remove('focus'); } });
+$('#fs').addEventListener('click', () => { setFocus(true); doc.focus({preventScroll: true}); if (!caretLine()) setCaret(0, 0); });
+$('#exitfs').addEventListener('click', () => setFocus(false));
+function goBack() {
+  if (!$('#dlg').hidden) closeDlg();
+  else if (document.body.classList.contains('focus')) setFocus(false);
+  else if (document.activeElement === doc || document.activeElement === titleIn) document.activeElement.blur();
+}
+let sw = null;
+document.addEventListener('touchstart', e => { const t = e.touches[0]; sw = t && e.touches.length === 1 && t.clientX < 28 ? {x: t.clientX, y: t.clientY} : null; }, {passive: true});
+document.addEventListener('touchend', e => {
+  if (!sw) return; const t = e.changedTouches[0];
+  if (t && t.clientX - sw.x > 70 && Math.abs(t.clientY - sw.y) < 60) goBack();
+  sw = null;
+}, {passive: true});
+document.addEventListener('keydown', e => {
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && !e.shiftKey && !e.altKey && (e.key === 'l' || e.key === 'k')) { e.preventDefault(); setFocus(false); qIn.focus(); qIn.select(); }
+  else if (e.key === 'Escape' && !$('#dlg').hidden) closeDlg();
+  else if (e.key === 'Escape' && document.body.classList.contains('focus') && document.activeElement !== doc) setFocus(false);
+});
+
+/* ---------- dialogs ---------- */
+const dlg = $('#dlg'), panel = $('#panel');
+function openDlg(h) { panel.innerHTML = h; dlg.hidden = false; }
+function closeDlg() { dlg.hidden = true; panel.innerHTML = ''; }
+dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-close]')) closeDlg(); });
+function ask(title, body, okLabel, fn) {
+  openDlg(`<h2>${esc(title)}</h2><p class="hint">${esc(body)}</p><div class="row"><button class="pill go" id="ok">${esc(okLabel)}</button><button class="pill" data-close>Cancel</button></div>`);
+  $('#ok').onclick = () => { closeDlg(); fn(); };
+  $('#ok').focus();
+}
+
+/* ---------- themes panel ---------- */
+function touchSettings() { settings.modified = Date.now(); saveLocal(); settingsSoon(); }
+function renderAppearance() {
+  const t = curTheme(), ro = t.builtin ? ' disabled' : '';
+  openDlg(`<h2>Themes<button class="btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></h2>
+  <div class="themes">${allThemes().map(x => `<button class="th${x.id === t.id ? ' on' : ''}" data-t="${esc(x.id)}" style="background:${esc(x.bg)};color:${esc(x.ink)};font-family:${esc(fontStack(x))}"><b style="color:${esc(x.head)}">Aa</b>${esc(x.name)}</button>`).join('')}</div>
+  <div class="row"><button class="pill" id="dup">${t.builtin ? 'Customise a copy' : 'Duplicate'}</button>${t.builtin ? '' : '<button class="pill" id="rm">Delete theme</button>'}</div>
+  ${t.builtin ? '<p class="hint">Built-in themes stay as they are. Make a copy to change colours, font and spacing.</p>' : ''}
+  <h3>Colours</h3>
+  <div class="grid">${t.builtin ? '' : `<label class="w">Name <input type="text" data-k="name" value="${esc(t.name)}"></label>`}
+    ${COLORS.map(([k, l]) => `<label><input type="color" data-k="${k}" value="${esc(t[k] || (k === 'list' ? t.link : t.ink))}"${ro}>${l}</label>`).join('')}</div>
+  <h3>Type</h3>
+  <div class="grid">
+    <label class="w">Font <select data-k="font"${ro}>${Object.keys(FONTS).map(f => `<option${f === t.font ? ' selected' : ''}>${f}</option>`).join('')}</select></label>
+    ${t.font === 'Custom' ? `<label class="w">Font name <input type="text" data-k="customFont" placeholder="Any font installed on this device" value="${esc(t.customFont)}"${ro}></label>` : ''}
+    <label>Weight <select data-k="weight"${ro}><option value="400"${+t.weight === 400 ? ' selected' : ''}>Book</option><option value="500"${+t.weight === 500 ? ' selected' : ''}>Medium</option></select></label>
+    <label>Size <input type="range" min="13" max="28" step="1" data-k="size" value="${t.size}"${ro}><output>${t.size}px</output></label>
+    <label>Line height <input type="range" min="1.2" max="2.2" step="0.05" data-k="lh" value="${t.lh}"${ro}><output>${t.lh}</output></label>
+    <label>Column width <input type="range" min="24" max="70" step="1" data-k="measure" value="${t.measure}"${ro}><output>${t.measure}em</output></label>
+  </div>`);
+}
+$('#appear').addEventListener('click', renderAppearance);
+panel.addEventListener('click', e => {
+  const th = e.target.closest('[data-t]');
+  if (th) { settings.themeId = th.dataset.t; applyTheme(); touchSettings(); renderAppearance(); return; }
+  if (e.target.id === 'dup') {
+    const t = curTheme(), c = Object.assign({}, t, {id: 'c' + uid(), name: t.name + (t.builtin ? ' (custom)' : ' copy')});
+    delete c.builtin; settings.custom.push(c); settings.themeId = c.id; applyTheme(); touchSettings(); renderAppearance();
+  }
+  if (e.target.id === 'rm') {
+    const dark = lum(curTheme().bg) < .45;
+    settings.custom = settings.custom.filter(x => x.id !== settings.themeId);
+    settings.themeId = dark ? 'sol-dark' : 'sol-light'; applyTheme(); touchSettings(); renderAppearance();
+  }
+});
+panel.addEventListener('input', e => {
+  const el = e.target, k = el.dataset.k, t = curTheme(); if (!k || t.builtin) return;
+  t[k] = ['size', 'lh', 'measure', 'weight'].includes(k) ? +el.value : el.value;
+  const out = el.parentElement.querySelector('output');
+  if (out) out.textContent = el.value + (k === 'size' ? 'px' : k === 'measure' ? 'em' : '');
+  applyTheme(); touchSettings();
+  if (k === 'font') renderAppearance();
+  else if (k === 'name') { const b = panel.querySelector('.th.on'); if (b) b.lastChild.textContent = el.value; }
+});
+
+/* ---------- import / export ---------- */
+$('#imp').addEventListener('click', () => $('#file').click());
+async function readZip(buf) {
+  const dv = new DataView(buf), dec = new TextDecoder(), out = [];
+  let eo = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eo = i; break; }
+  if (eo < 0) return out;
+  let p = dv.getUint32(eo + 16, true);
+  for (let k = dv.getUint16(eo + 10, true); k > 0; k--) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), tm = dv.getUint16(p + 12, true), dt = dv.getUint16(p + 14, true), size = dv.getUint32(p + 20, true);
+    const nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const path = dec.decode(new Uint8Array(buf, p + 46, nl)); p += 46 + nl + el + cl;
+    const name = path.split('/').pop();
+    if (!name || name.startsWith('.') || path.includes('__MACOSX') || !/\.(md|markdown|txt|text)$/i.test(name)) continue;
+    const data = new Uint8Array(buf, off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), size);
+    let bytes;
+    if (method === 0) bytes = data;
+    else if (method === 8 && typeof DecompressionStream !== 'undefined') bytes = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else continue;
+    const mod = new Date(1980 + (dt >> 9), ((dt >> 5) & 15) - 1, dt & 31, tm >> 11, (tm >> 5) & 63, (tm & 31) * 2).getTime();
+    out.push({name, text: dec.decode(bytes), mod});
+  }
+  return out;
+}
+$('#file').addEventListener('change', async e => {
+  const picked = [...e.target.files], items = [];
+  e.target.value = '';
+  for (const f of picked) {
+    try {
+      if (/\.zip$/i.test(f.name)) items.push(...await readZip(await f.arrayBuffer()));
+      else items.push({name: f.name, text: await f.text(), mod: f.lastModified});
+    } catch (err) { setStatus(null, `Couldn't read ${f.name}`); }
+  }
+  let first = null, added = 0;
+  for (const it of items) {
+    const now = Date.now(), title = it.name.replace(/\.(md|markdown|txt|text)$/i, ''), body = it.text.replace(/\r\n?/g, '\n');
+    if (notes.some(n => n.title === title && n.body === body)) continue;
+    const n = {id: uid(), title, ext: /\.(md|markdown)$/i.test(it.name) ? 'md' : 'txt', body, created: now, modified: it.mod || now};
+    notes.push(n); queueWrite(n.id); first = first || n; added++;
+  }
+  saveLocal(); renderList();
+  if (first) openNote(first.id);
+  setStatus(null, added ? `Imported ${added} note${added === 1 ? '' : 's'}` : 'Nothing new to import');
+});
+const safeName = s => (s || 'Untitled').replace(/[\/\\:*?"<>|#]/g, '-').trim().slice(0, 120) || 'Untitled';
+let downloads = null;
+async function save(filename, data) {
+  if (!downloads) return;
+  try { await downloads.save({filename, data}); }
+  catch (err) { if (err && err.code !== 'declined') setStatus(null, 'Export did not complete'); }
+}
+$('#expone').addEventListener('click', () => { const n = byId(cur); if (n) save(safeName(n.title) + '.' + (n.ext || 'txt'), n.body || ' '); });
+$('#expall').addEventListener('click', () => {
+  const used = {}, files = notes.map(n => { const x = n.ext || 'txt'; let b = safeName(n.title), name = b + '.' + x, i = 2; while (used[name]) name = `${b} ${i++}.${x}`; used[name] = 1; return {name, text: n.body, mod: n.modified}; });
+  if (files.length) save('Aroundnote notes.zip', zip(files));
+});
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u) { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zip(files) {
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), data = enc.encode(f.text || ''), crc = crc32(data), d = new Date(f.mod || Date.now());
+    const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const date = ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+    lh.setUint16(10, time, true); lh.setUint16(12, date, true); lh.setUint32(14, crc, true);
+    lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(lh.buffer), name, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+    ch.setUint16(12, time, true); ch.setUint16(14, date, true); ch.setUint32(16, crc, true);
+    ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    off += 30 + name.length + data.length;
+  }
+  const size = central.reduce((s, a) => s + a.length, 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, size, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)]);
+}
+
+/* ---------- sync (your private space in this page's database) ---------- */
+let col = null, pending = 0, cloud = 'local';
+const remoteMod = {}, timers = {}, chains = {};
+const statusEl = $('#status');
+const LABEL = {local:'On this device', connecting:'Connecting…', synced:'Synced', saving:'Saving…', offline:'Offline · saved here'};
+let flash = null;
+function setStatus(k, msg) {
+  if (k) cloud = k;
+  clearTimeout(flash);
+  statusEl.textContent = msg || LABEL[cloud];
+  if (msg) flash = setTimeout(() => { statusEl.textContent = LABEL[cloud]; }, 3500);
+}
+function queueWrite(id, delay = 0) { clearTimeout(timers[id]); timers[id] = setTimeout(() => flush(id), delay); }
+function bodyFor(id) {
+  const n = byId(id);
+  return n ? {title: n.title, ext: n.ext || 'txt', body: n.body, created: n.created, modified: n.modified}
+           : {deleted: true, modified: deleted[id] || Date.now()};
+}
+function flush(id) {
+  if (!col) return;
+  chains[id] = (chains[id] || Promise.resolve()).then(async () => {
+    const b = bodyFor(id);
+    if ((remoteMod[id] || 0) >= b.modified) return;
+    pending++; setStatus('saving');
+    const go = () => col.doc('n-' + id).set(b);
+    try { await go(); remoteMod[id] = b.modified; }
+    catch (e) {
+      if (e && e.code === 'unavailable') { await new Promise(r => setTimeout(r, 1200 + Math.random() * 1500)); try { await go(); remoteMod[id] = b.modified; } catch (e2) { cloud = 'offline'; } }
+      else if (e && e.code === 'invalid_argument') {
+        if (JSON.stringify(b).length < 200000) { col = null; cloud = 'local'; setStatus(null, 'Saving on this device only'); }
+        else setStatus(null, 'A note is too large to sync');
+      }
+      else if (e && e.code === 'quota_exceeded') setStatus(null, 'Storage is full');
+      else cloud = 'offline';
+    } finally { pending--; if (!pending) setStatus(cloud === 'saving' ? 'synced' : cloud); }
+  });
+}
+let setChain = Promise.resolve();
+const settingsSoon = later(() => {
+  if (!col) return;
+  setChain = setChain.then(() => col.doc('settings').set({themeId: settings.themeId, custom: settings.custom, modified: settings.modified})).catch(() => {});
+}, 800);
+function applyRemote(snap) {
+  let touched = false;
+  for (const ch of snap.docChanges()) {
+    if (ch.type === 'removed') continue;
+    const d = ch.doc, r = d.data(); if (!r) continue;
+    if (d.id.startsWith('h-')) { mergeHist(d.id.slice(2), r.versions); continue; }
+    if (d.id === 'settings') {
+      if ((r.modified || 0) > (settings.modified || 0)) {
+        settings = Object.assign({}, settings, {themeId: r.themeId || settings.themeId, custom: Array.isArray(r.custom) ? r.custom : [], modified: r.modified});
+        applyTheme(); touched = true;
+      }
+      continue;
+    }
+    if (!d.id.startsWith('n-')) continue;
+    const id = d.id.slice(2), l = byId(id), m = +r.modified || 0;
+    remoteMod[id] = Math.max(remoteMod[id] || 0, m);
+    if (r.deleted) {
+      if (l && m >= l.modified) { snap(id, l.title, l.body); notes = notes.filter(n => n.id !== id); touched = true; if (cur === id) closeNote(); }
+      if (!deleted[id] || deleted[id] < m) deleted[id] = m;
+      continue;
+    }
+    const clean = {title: String(r.title ?? ''), ext: r.ext === 'md' ? 'md' : 'txt', body: String(r.body ?? ''), created: +r.created || m, modified: m};
+    if (!l) { if ((deleted[id] || 0) < m) { notes.push(Object.assign({id}, clean)); touched = true; } }
+    else if (m > l.modified) {
+      if (l.body !== clean.body) snap(id, l.title, l.body);
+      Object.assign(l, clean); touched = true;
+      if (id === cur && getText() !== l.body) {
+        const had = document.activeElement === doc, c = had && caretPos();
+        rememberFolds(); setText(l.body); restoreFolds(id);
+        if (c) setCaret(c.line, c.col);
+      }
+      if (id === cur && document.activeElement !== titleIn) titleIn.value = l.title;
+    }
+  }
+  if (touched) { saveLocal(); renderList(); }
+}
+function pushLocal() {
+  for (const n of notes) if ((remoteMod[n.id] || 0) < n.modified) queueWrite(n.id);
+  for (const id in deleted) if ((remoteMod[id] || 0) < deleted[id] && !byId(id)) queueWrite(id);
+  if (settings.modified) settingsSoon();
+  for (const id in hist) if ((remoteHistT[id] || 0) < lastSnapT(id)) queueHist(id);
+}
+let isReady = false;
+function ready() {
+  if (isReady) return; isReady = true;
+  if (!notes.length && !Object.keys(deleted).length) {
+    const now = Date.now();
+    notes.push({id: uid(), title: 'Welcome to Aroundnote', ext: 'txt', created: now, modified: now, body: WELCOME});
+    saveLocal(); pushLocal();
+  }
+  renderList();
+  if (!cur && filtered[0]) openNote(filtered[0].id);
+}
+async function initCloud() {
+  if (typeof window.claude === 'undefined' || typeof window.claude.use !== 'function') { setStatus('local'); ready(); return; }
+  setStatus('connecting');
+  window.claude.use('downloads').then(d => { downloads = d; $('#expall').hidden = $('#expone').hidden = !d; }).catch(() => {});
+  const timer = setTimeout(() => { setStatus('offline'); ready(); }, 10000);
+  try {
+    const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+    const id = user ? await user.id() : null;
+    if (!db || !id) { clearTimeout(timer); setStatus('local'); ready(); return; }
+    col = db.collection('data/users/' + id);
+    let first = true;
+    col.onSnapshot(snap => {
+      applyRemote(snap);
+      if (!snap.metadata.fromCache && first) { first = false; clearTimeout(timer); setStatus('synced'); ready(); pushLocal(); }
+      else if (!snap.metadata.fromCache && cloud === 'offline') setStatus('synced');
+    }, () => { clearTimeout(timer); col = null; setStatus('offline'); ready(); });
+  } catch (e) { clearTimeout(timer); setStatus('local'); ready(); }
+}
+
+const WELCOME = `# Welcome to Aroundnote
+
+Notational Velocity's speed, FoldingText's folding, and a full-screen page to write on.
+
+## Find or create
+- Type in the search box. Matching notes filter as you type.
+- If a title starts with what you typed, it opens straight away.
+- Press Return to jump into that note, or to create a new note with that title.
+- Drag the bar between the list and the note to give either more room.
+
+## Folding
+Tap the # marks of any heading, or the arrow just left of it, to fold everything under it. Tap again to open it.
+
+### On a keyboard
+- ⌘. folds or unfolds the section you're in.
+- ⌥⌘1, ⌥⌘2, ⌥⌘3 show headings down to that level; ⌥⌘0 opens everything.
+- ⌘L gets you back to search from anywhere.
+
+## Full-screen writing
+Double-tap a note in the list, or use the corner button. Swipe in from the left edge, or press Esc, to come back.
+
+## Themes
+Open Themes at the bottom of the list. Solarized Light and Dark are built in; choose Customise a copy to change colours, font, size, spacing and column width.
+
+Delete this note whenever you like.
+`;
+
+/* ---------- start ---------- */
+applyTheme();
+renderList();
+if (filtered[0]) openNote(filtered[0].id);
+initCloud();
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude\.(ai|site)|claudeusercontent/.test(location.hostname)) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+}
+</script>
+</body>
+</html>
