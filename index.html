@@ -67,6 +67,7 @@ button,input,select{font:inherit;color:inherit}
     <button class="btn" id="appear" title="Themes"><svg viewBox="0 0 24 24"><path d="M4 19 9.5 5h1L16 19M6.5 13.5h7"/><path d="M17 19v-6m0 0c0-1.5 1-2.5 2.5-2.5S21 11 21 12"/></svg>Themes</button>
     <button class="btn" id="imp" title="Import .txt and .md files"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>Import</button>
     <button class="btn" id="expall" title="Export all notes as a .zip" hidden><svg viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 20h14"/></svg>Export</button>
+    <button class="btn" id="dbxbtn" title="Dropbox sync" hidden><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 8.5 4.5 4.5 0 0 1 17 18z"/></svg>Dropbox</button>
     <span id="status">On this device</span>
     <input type="file" id="file" multiple accept=".md,.markdown,.txt,.text,.zip,text/plain,text/markdown,application/zip" hidden>
   </div>
@@ -1008,7 +1009,7 @@ function zip(files) {
 let col = null, pending = 0, cloud = 'local';
 const remoteMod = {}, timers = {}, chains = {};
 const statusEl = $('#status');
-const LABEL = {local:'On this device', connecting:'Connecting…', synced:'Synced', saving:'Saving…', offline:'Offline · saved here'};
+const LABEL = {dbx:'Dropbox · synced', dbxsync:'Syncing with Dropbox…', dbxoff:'Offline · saved here', dbxerr:'Dropbox needs attention', local:'On this device', connecting:'Connecting…', synced:'Synced', saving:'Saving…', offline:'Offline · saved here'};
 let flash = null;
 function setStatus(k, msg) {
   if (k) cloud = k;
@@ -1016,7 +1017,7 @@ function setStatus(k, msg) {
   statusEl.textContent = msg || LABEL[cloud];
   if (msg) flash = setTimeout(() => { statusEl.textContent = LABEL[cloud]; }, 3500);
 }
-function queueWrite(id, delay = 0) { clearTimeout(timers[id]); timers[id] = setTimeout(() => flush(id), delay); }
+function queueWrite(id, delay = 0) { clearTimeout(timers[id]); timers[id] = setTimeout(() => flush(id), delay); if (dbx.tok) dbxSoon(); }
 function bodyFor(id) {
   const n = byId(id);
   return n ? {title: n.title, ext: n.ext || 'txt', body: n.body, created: n.created, modified: n.modified}
@@ -1100,7 +1101,7 @@ function ready() {
   if (!cur && filtered[0]) openNote(filtered[0].id);
 }
 async function initCloud() {
-  if (typeof window.claude === 'undefined' || typeof window.claude.use !== 'function') { setStatus('local'); ready(); return; }
+  if (typeof window.claude === 'undefined' || typeof window.claude.use !== 'function') { setStatus('local'); localExports(); ready(); dbxInit(); return; }
   setStatus('connecting');
   window.claude.use('downloads').then(d => { downloads = d; $('#expall').hidden = $('#expone').hidden = !d; }).catch(() => {});
   const timer = setTimeout(() => { setStatus('offline'); ready(); }, 10000);
@@ -1116,6 +1117,237 @@ async function initCloud() {
       else if (!snap.metadata.fromCache && cloud === 'offline') setStatus('synced');
     }, () => { clearTimeout(timer); col = null; setStatus('offline'); ready(); });
   } catch (e) { clearTimeout(timer); setStatus('local'); ready(); }
+}
+
+/* ---------- Dropbox sync (on the app's own address) ----------
+   Each note is a plain .txt (or .md) file in one Dropbox folder.
+   Edits upload a moment after you stop typing; changes made elsewhere
+   (another device, a text editor on the Mac) come in every 30 seconds and
+   whenever the app comes back to the front. */
+const DBX_KEY = '';
+const APP_URL = location.origin + location.pathname;
+const dbx = Object.assign({tok: null, folder: '/Aroundnote', cursor: null, map: {}, email: '', last: 0}, LS.get('aroundnote.dbx', {}));
+const dbxSave = () => LS.set('aroundnote.dbx', dbx);
+const inArtifact = () => typeof window.claude !== 'undefined';
+function localExports() {
+  downloads = {save: async ({filename, data}) => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], {type: 'text/plain'}));
+    a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    return {status: 'saved'};
+  }};
+  $('#expall').hidden = $('#expone').hidden = false;
+}
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const argHeader = o => JSON.stringify(o).replace(/[\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+async function dbxAuthURL(withRedirect) {
+  const v = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const ch = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+  LS.set('aroundnote.pkce', {v, redirect: withRedirect});
+  const u = new URL('https://www.dropbox.com/oauth2/authorize');
+  u.search = new URLSearchParams(Object.assign({client_id: DBX_KEY, response_type: 'code', code_challenge: ch, code_challenge_method: 'S256', token_access_type: 'offline'}, withRedirect ? {redirect_uri: APP_URL, state: 'an'} : {})).toString();
+  return u.toString();
+}
+async function dbxExchange(code) {
+  const pk = LS.get('aroundnote.pkce', null); if (!pk) throw new Error('Start the connection again');
+  const body = new URLSearchParams(Object.assign({grant_type: 'authorization_code', code: code.trim(), client_id: DBX_KEY, code_verifier: pk.v}, pk.redirect ? {redirect_uri: APP_URL} : {}));
+  const r = await fetch('https://api.dropboxapi.com/oauth2/token', {method: 'POST', body});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error(j.error_description || 'Dropbox did not accept that code');
+  dbx.tok = {access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 14400) * 1000};
+  dbx.cursor = null; dbx.map = {}; LS.set('aroundnote.pkce', null); dbxSave();
+}
+async function dbxToken(force) {
+  if (!dbx.tok) throw {offline: false, auth: true};
+  if (!force && dbx.tok.exp > Date.now() + 60e3) return dbx.tok.access;
+  const r = await fetch('https://api.dropboxapi.com/oauth2/token', {method: 'POST', body: new URLSearchParams({grant_type: 'refresh_token', refresh_token: dbx.tok.refresh, client_id: DBX_KEY})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) { if (r.status === 400 || r.status === 401) { dbx.tok = null; dbxSave(); } throw {auth: true}; }
+  dbx.tok.access = j.access_token; dbx.tok.exp = Date.now() + (j.expires_in || 14400) * 1000; dbxSave();
+  return dbx.tok.access;
+}
+async function dbxCall(host, ep, {json, arg, body, raw} = {}) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const t = await dbxToken(attempt > 0);
+    const h = {Authorization: 'Bearer ' + t};
+    if (json !== undefined) h['Content-Type'] = 'application/json';
+    if (arg !== undefined) h['Dropbox-API-Arg'] = argHeader(arg);
+    if (body !== undefined) h['Content-Type'] = 'application/octet-stream';
+    let r;
+    try { r = await fetch(`https://${host}.dropboxapi.com/2/${ep}`, {method: 'POST', headers: h, body: json !== undefined ? JSON.stringify(json) : body}); }
+    catch (e) { throw {offline: true}; }
+    if (r.status === 401 && attempt === 0) continue;
+    if (r.status === 429 || r.status >= 500) throw {offline: true, retry: true};
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw {status: r.status, summary: j.error_summary || '', error: j.error}; }
+    return raw ? r.text() : r.json();
+  }
+  throw {auth: true};
+}
+const rpc = (ep, json) => dbxCall('api', ep, {json});
+const TEXT = /\.(txt|md|markdown|text)$/i;
+const stemOf = name => name.replace(TEXT, '');
+const mapIdOf = noteId => dbx.map[noteId];
+const noteByDbx = (fileId, lower) => Object.keys(dbx.map).find(k => dbx.map[k].id === fileId || (lower && dbx.map[k].path.toLowerCase() === lower));
+function wantPath(n) {
+  const x = n.ext === 'md' ? 'md' : 'txt', base = safeName(n.title).replace(/^\.+/, '');
+  const taken = new Set(Object.keys(dbx.map).filter(k => k !== n.id).map(k => dbx.map[k].path.toLowerCase()));
+  const m = dbx.map[n.id];
+  for (let i = 1; ; i++) {
+    const p = `${dbx.folder}/${base}${i > 1 ? ' ' + i : ''}.${x}`;
+    if (m && m.path.toLowerCase() === p.toLowerCase()) return p;
+    if (!taken.has(p.toLowerCase())) return p;
+  }
+}
+function showIfCurrent(n) {
+  if (n.id !== cur) return;
+  if (getText() !== n.body) { const c = document.activeElement === doc && caretPos(); rememberFolds(); setText(n.body); restoreFolds(n.id); if (c) setCaret(c.line, c.col); }
+  if (document.activeElement !== titleIn) titleIn.value = n.title;
+}
+async function pullEntries(entries, full) {
+  const seen = new Set();
+  for (const e of entries) {
+    if (e['.tag'] === 'folder') continue;
+    if (e['.tag'] === 'deleted') {
+      const nid = noteByDbx(null, e.path_lower); if (!nid) continue;
+      const n = byId(nid), m = dbx.map[nid]; delete dbx.map[nid];
+      if (n && n.modified === m.synced) { snap(n.id, n.title, n.body); notes = notes.filter(x => x.id !== nid); deleted[nid] = Date.now(); if (cur === nid) closeNote(); }
+      continue;
+    }
+    if (!TEXT.test(e.name) || e.name.startsWith('.')) continue;
+    if (e.path_lower.slice(0, e.path_lower.lastIndexOf('/')) !== dbx.folder.toLowerCase()) continue;
+    seen.add(e.id);
+    let nid = noteByDbx(e.id, e.path_lower);
+    const m = nid && dbx.map[nid];
+    if (m && m.rev === e.rev) { m.path = e.path_display; m.id = e.id; renameFromFile(nid, e.name); continue; }
+    const body = (await dbxCall('content', 'files/download', {arg: {path: e.id}, raw: true})).replace(/\r\n?/g, '\n');
+    const when = Date.parse(e.server_modified) || Date.now();
+    if (!nid) {
+      const twin = notes.find(n => !dbx.map[n.id] && safeName(n.title) === stemOf(e.name) && n.body === body);
+      if (twin) { dbx.map[twin.id] = {id: e.id, path: e.path_display, rev: e.rev, synced: twin.modified}; continue; }
+      const n = {id: uid(), title: stemOf(e.name), ext: /\.(md|markdown)$/i.test(e.name) ? 'md' : 'txt', body, created: Date.parse(e.client_modified) || when, modified: when};
+      notes.push(n); dbx.map[n.id] = {id: e.id, path: e.path_display, rev: e.rev, synced: n.modified};
+      continue;
+    }
+    const n = byId(nid);
+    if (!n) { delete dbx.map[nid]; continue; }
+    if (n.body !== body) {
+      if (n.modified !== m.synced) {
+        const copy = Object.assign({}, n, {id: uid(), title: n.title + ' (conflict)', modified: Date.now()});
+        notes.push(copy);
+        setStatus(null, `“${n.title}” changed in two places — kept both`);
+      } else snap(n.id, n.title, n.body);
+      n.body = body; n.modified = Math.max(when, n.modified + 1);
+    }
+    Object.assign(m, {id: e.id, path: e.path_display, rev: e.rev, synced: n.modified});
+    renameFromFile(nid, e.name);
+    showIfCurrent(n);
+  }
+  if (full) for (const k of Object.keys(dbx.map)) if (!seen.has(dbx.map[k].id)) {
+    const n = byId(k), m = dbx.map[k]; delete dbx.map[k];
+    if (n && n.modified === m.synced) { snap(n.id, n.title, n.body); notes = notes.filter(x => x.id !== k); deleted[k] = Date.now(); if (cur === k) closeNote(); }
+  }
+}
+function renameFromFile(nid, name) {
+  const n = byId(nid); if (!n) return;
+  const st = stemOf(name).replace(/ \d+$/, '');
+  if (safeName(n.title) !== st && safeName(n.title) !== stemOf(name)) { n.title = stemOf(name); showIfCurrent(n); }
+}
+async function pull() {
+  let r, full = false;
+  if (!dbx.cursor) {
+    full = true;
+    try { r = await rpc('files/list_folder', {path: dbx.folder, recursive: false}); }
+    catch (e) {
+      if (e.status === 409 && /not_found/.test(e.summary)) { await rpc('files/create_folder_v2', {path: dbx.folder, autorename: false}).catch(() => {}); r = await rpc('files/list_folder', {path: dbx.folder, recursive: false}); }
+      else throw e;
+    }
+  } else {
+    try { r = await rpc('files/list_folder/continue', {cursor: dbx.cursor}); }
+    catch (e) { if (e.status === 409) { dbx.cursor = null; return pull(); } throw e; }
+  }
+  const entries = [...r.entries];
+  while (r.has_more) { r = await rpc('files/list_folder/continue', {cursor: r.cursor}); entries.push(...r.entries); }
+  await pullEntries(entries, full);
+  dbx.cursor = r.cursor;
+}
+async function pushNote(n) {
+  const started = n.modified, m = dbx.map[n.id], want = wantPath(n);
+  if (m && m.path.toLowerCase() !== want.toLowerCase()) {
+    try { const r = await rpc('files/move_v2', {from_path: m.path, to_path: want, autorename: false}); m.path = r.metadata.path_display; m.rev = r.metadata.rev; }
+    catch (e) { if (e.status !== 409) throw e; }
+  }
+  const mode = m ? {'.tag': 'update', update: m.rev} : {'.tag': 'add'};
+  let meta;
+  try { meta = await dbxCall('content', 'files/upload', {arg: {path: m ? m.path : want, mode, autorename: false, mute: true, strict_conflict: false}, body: new Blob([n.body], {type: 'application/octet-stream'})}); }
+  catch (e) { if (e.status === 409) { dbx.cursor = null; again = true; return; } throw e; }
+  dbx.map[n.id] = {id: meta.id, path: meta.path_display, rev: meta.rev, synced: started};
+}
+let running = false, again = false;
+async function dbxSync() {
+  if (!dbx.tok || !DBX_KEY) return;
+  if (running) { again = true; return; }
+  running = true; setStatus('dbxsync');
+  try {
+    await pull();
+    for (const n of notes.slice()) { const m = dbx.map[n.id]; if (!m || n.modified !== m.synced) await pushNote(n); }
+    for (const k of Object.keys(dbx.map)) if (!byId(k)) {
+      try { await rpc('files/delete_v2', {path: dbx.map[k].path}); } catch (e) { if (e.status !== 409) throw e; }
+      delete dbx.map[k];
+    }
+    dbx.last = Date.now(); setStatus('dbx');
+  } catch (e) {
+    setStatus(e && e.auth ? 'dbxerr' : 'dbxoff');
+    if (e && e.auth) setStatus(null, 'Reconnect Dropbox to keep syncing');
+  } finally {
+    dbxSave(); saveLocal(); renderList();
+    running = false;
+    if (again) { again = false; setTimeout(dbxSync, 300); }
+  }
+}
+const dbxSoon = later(dbxSync, 1500);
+function dbxDialog(msg) {
+  const on = !!dbx.tok;
+  openDlg(`<h2>Dropbox<button class="btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></h2>
+  ${on ? `<p>Syncing your notes as plain text files in <b>${esc(dbx.folder)}</b>${dbx.email ? ` for ${esc(dbx.email)}` : ''}.</p>
+    <p class="hint">${dbx.last ? 'Last synced ' + esc(vDate(dbx.last)) + '.' : 'Not synced yet.'} Notes also stay on this device, so you can keep writing offline.</p>
+    <div class="row"><button class="pill go" id="dbxnow">Sync now</button><button class="pill" id="dbxoff">Disconnect</button></div>`
+  : `<p>Keep your notes as plain text files in your Dropbox, synced between your devices.</p>
+    <div class="grid"><label class="w">Folder <input type="text" id="dbxfolder" value="${esc(dbx.folder)}" autocapitalize="off" spellcheck="false"></label></div>
+    <p class="hint">Use a new folder, or one that already holds .txt or .md notes; Aroundnote will bring them in. Notes on this device are added to the folder too.</p>
+    <div class="row"><button class="pill go" id="dbxgo">Connect Dropbox</button></div>
+    <p class="hint">If connecting doesn't come back here, <a href="#" id="dbxcode">use a code instead</a>.</p>
+    <div id="codebox" hidden><div class="grid"><label class="w">Code <input type="text" id="dbxpaste" placeholder="Paste the code from Dropbox" autocapitalize="off" spellcheck="false"></label></div><div class="row"><button class="pill go" id="dbxuse">Connect</button></div></div>`}
+  ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}`);
+}
+function cleanFolder(v) { v = '/' + String(v || '').trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); return v === '/' ? '/Aroundnote' : v; }
+async function afterConnect() {
+  try { const a = await rpc('users/get_current_account', null); dbx.email = a.email || ''; } catch (e) {}
+  dbxSave(); setStatus(null, 'Dropbox connected'); await dbxSync();
+}
+$('#dbxbtn').addEventListener('click', () => dbxDialog());
+$('#panel').addEventListener('click', async e => {
+  const id = e.target.id;
+  if (id === 'dbxgo') { dbx.folder = cleanFolder($('#dbxfolder').value); dbxSave(); location.href = await dbxAuthURL(true); }
+  else if (id === 'dbxcode') {
+    e.preventDefault(); dbx.folder = cleanFolder($('#dbxfolder').value); dbxSave();
+    $('#codebox').hidden = false; const url = await dbxAuthURL(false);
+    const w = window.open(url, '_blank'); if (!w) location.href = url;
+  }
+  else if (id === 'dbxuse') { try { await dbxExchange($('#dbxpaste').value); closeDlg(); await afterConnect(); } catch (err) { dbxDialog(err.message || 'That code did not work'); $('#codebox') && ($('#codebox').hidden = false); } }
+  else if (id === 'dbxnow') { closeDlg(); dbx.cursor = null; dbxSync(); }
+  else if (id === 'dbxoff') { dbx.tok = null; dbx.cursor = null; dbx.map = {}; dbx.email = ''; dbxSave(); closeDlg(); setStatus('local'); }
+});
+async function dbxInit() {
+  if (!DBX_KEY || inArtifact()) return;
+  $('#dbxbtn').hidden = false;
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('code') && qs.get('state') === 'an') {
+    history.replaceState(null, '', APP_URL);
+    try { await dbxExchange(qs.get('code')); await afterConnect(); } catch (err) { dbxDialog(err.message); }
+  } else if (qs.get('error')) { history.replaceState(null, '', APP_URL); dbxDialog('Dropbox connection was cancelled.'); }
+  if (dbx.tok) { setStatus('dbx'); dbxSync(); }
+  setInterval(() => { if (dbx.tok && document.visibilityState === 'visible') dbxSync(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (dbx.tok && document.visibilityState === 'visible') dbxSync(); });
+  addEventListener('online', () => { if (dbx.tok) dbxSync(); });
 }
 
 const WELCOME = `# Welcome to Aroundnote
