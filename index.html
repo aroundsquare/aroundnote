@@ -40,9 +40,12 @@ button,input,select{font:inherit;color:inherit}
 #q:focus{outline:none;border-color:var(--muted)}
 #q::placeholder{color:var(--muted)}
 #list{flex:1;overflow:auto;margin:0;padding:0 6px 8px;list-style:none;overscroll-behavior:contain}
-.item{padding:9px 12px;border-radius:8px;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.item{position:relative;overflow:hidden;border-radius:8px;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.item .sw{position:relative;z-index:1;padding:9px 12px;background:var(--side);transition:transform .22s ease}
 .item+.item{margin-top:1px}
-.item.sel{background:var(--sel)}
+.item.sel .sw,.item.pressed .sw{background:var(--sel)}
+.swdel{position:absolute;top:0;right:0;bottom:0;width:100%;border:0;background:#dc322f;color:#fff;font:600 15px var(--font);text-align:right;padding:0 22px;cursor:pointer;visibility:hidden}
+.item.swiping .swdel{visibility:visible}
 .item .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
 .item .s{color:var(--muted);font-size:13px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px}
 .item .d{color:var(--muted);font-size:12px;margin-top:3px}
@@ -53,7 +56,7 @@ button,input,select{font:inherit;color:inherit}
 .btn:hover{background:var(--sel);color:var(--ink)}
 .btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .btn.plus{background:var(--bg);border:1px solid var(--line);min-width:44px;font-size:20px}
-.item.pressed{background:var(--sel);transform:scale(.98);transition:transform .15s}
+.item.pressed{transform:scale(.98);transition:transform .15s}
 #menu{position:fixed;z-index:30;min-width:200px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.22);padding:4px;display:flex;flex-direction:column}
 #menu[hidden]{display:none}
 #menu .mt{font-size:12px;color:var(--muted);padding:8px 12px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
@@ -251,7 +254,7 @@ function applyTheme() {
 /* ---------- notes state ---------- */
 let notes = LS.get('foldnote.notes', []);
 let deleted = LS.get('foldnote.deleted', {});
-let cur = null, q = '', filtered = [];
+let cur = null, q = '', filtered = [], openLi = null;
 const byId = id => notes.find(n => n.id === id);
 function saveLocal() { LS.set('foldnote.notes', notes); LS.set('foldnote.deleted', deleted); LS.set('foldnote.settings', settings); }
 const saveLocalSoon = later(saveLocal, 400);
@@ -749,7 +752,8 @@ function renderList() {
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   filtered = notes.filter(n => !terms.length || terms.every(t => (n.title + '\n' + n.body).toLowerCase().includes(t)))
                   .sort((a, b) => b.modified - a.modified);
-  list.innerHTML = filtered.map(n => `<li class="item${n.id === cur ? ' sel' : ''}" data-id="${esc(n.id)}"><div class="t">${esc(n.title || 'Untitled')}</div><div class="s">${esc(snip(n.body)) || '&nbsp;'}</div><div class="d">${when(n.modified)}</div></li>`).join('')
+  openLi = null;
+  list.innerHTML = filtered.map(n => `<li class="item${n.id === cur ? ' sel' : ''}" data-id="${esc(n.id)}"><button class="swdel" data-del tabindex="-1">Delete</button><div class="sw"><div class="t">${esc(n.title || 'Untitled')}</div><div class="s">${esc(snip(n.body)) || '&nbsp;'}</div><div class="d">${when(n.modified)}</div></div></li>`).join('')
     || `<li class="none">${q.trim() ? `No matches. Press Return to create “${esc(q.trim())}”.` : 'No notes yet. Type a title above and press Return.'}</li>`;
 }
 const renderSoon = later(renderList, 300);
@@ -807,12 +811,56 @@ qIn.addEventListener('keydown', e => {
 });
 let lastTap = {};
 list.addEventListener('click', e => {
-  if (Date.now() - menuAt < 600) return;
+  if (Date.now() - menuAt < 600 || Date.now() - swipedAt < 400) return;
+  if (e.target.closest('[data-del]')) { swipeDelete(e.target.closest('.item')); return; }
+  if (openLi) { closeSwipe(); return; }
   const li = e.target.closest('.item'); if (!li) return;
   const id = li.dataset.id, now = Date.now();
   if (lastTap.id === id && now - lastTap.t < 400) { lastTap = {}; openNote(id, {edit: true}); setFocus(true); }
   else { lastTap = {id, t: now}; openNote(id, {edit: !isPhone()}); }
 });
+
+/* swipe a note left to reveal Delete; a long swipe deletes straight away */
+let swipedAt = 0, swp = null;
+const OPEN_W = 88;
+const swInner = li => li.querySelector('.sw');
+function closeSwipe() { if (openLi) { const li = openLi, i = swInner(li); if (i) i.style.transform = ''; openLi = null; setTimeout(() => { if (openLi !== li) li.classList.remove('swiping'); }, 250); } }
+function swipeDelete(li) {
+  if (!li) return;
+  const id = li.dataset.id, n = byId(id); if (!n) return;
+  li.style.height = li.offsetHeight + 'px'; li.offsetHeight;
+  li.style.transition = 'height .2s ease, opacity .2s ease, margin .2s ease'; li.style.height = '0'; li.style.opacity = '0'; li.style.marginTop = '0';
+  setTimeout(() => { deleteNote(id); setStatus(null, `Deleted “${n.title || 'Untitled'}” · restore it from History`); }, 200);
+}
+list.addEventListener('touchstart', e => {
+  const li = e.target.closest('.item'); if (!li || e.touches.length !== 1) return;
+  if (openLi && openLi !== li) closeSwipe();
+  const t = e.touches[0];
+  swp = {li, x0: t.clientX, y0: t.clientY, base: li === openLi ? -OPEN_W : 0, x: 0, mode: null};
+}, {passive: true});
+list.addEventListener('touchmove', e => {
+  if (!swp) return;
+  const t = e.touches[0], dx = t.clientX - swp.x0, dy = t.clientY - swp.y0;
+  if (!swp.mode && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) swp.mode = Math.abs(dx) > Math.abs(dy) * 1.2 && (dx < 0 || swp.base) ? 'h' : 'v';
+  if (swp.mode !== 'h') return;
+  e.preventDefault();
+  swp.li.classList.add('swiping');
+  if (press) { clearTimeout(press.timer); press = null; }
+  const w = swp.li.offsetWidth;
+  swp.x = Math.min(0, Math.max(-w, swp.base + dx));
+  const i = swInner(swp.li); i.style.transition = 'none'; i.style.transform = `translateX(${swp.x}px)`;
+}, {passive: false});
+list.addEventListener('touchend', () => {
+  if (!swp) return;
+  const s = swp; swp = null;
+  if (s.mode !== 'h') return;
+  swipedAt = Date.now();
+  const i = swInner(s.li), w = s.li.offsetWidth; i.style.transition = '';
+  if (-s.x > w * 0.55) { i.style.transform = `translateX(${-w}px)`; openLi = null; swipeDelete(s.li); }
+  else if (-s.x > 40) { i.style.transform = `translateX(${-OPEN_W}px)`; openLi = s.li; }
+  else { i.style.transform = ''; if (openLi === s.li) openLi = null; setTimeout(() => { if (openLi !== s.li) s.li.classList.remove('swiping'); }, 250); }
+});
+list.addEventListener('scroll', closeSwipe, {passive: true});
 
 /* long-press (or right-click) menu on a note in the list */
 let menuAt = 0, press = null;
@@ -865,8 +913,10 @@ function deleteNote(id) {
   const old = byId(id); if (old) snap(id, old.title, old.body);
   notes = notes.filter(n => n.id !== id); delete foldMem[id];
   deleted[id] = Date.now(); saveLocal(); queueWrite(id);
-  cur = null; renderList();
-  if (filtered[0]) openNote(filtered[0].id); else closeNote();
+  const wasCur = cur === id;
+  if (wasCur) cur = null;
+  renderList();
+  if (wasCur) { if (filtered[0]) openNote(filtered[0].id); else closeNote(); }
 }
 $('#del').addEventListener('click', () => {
   const n = byId(cur); if (!n) return;
@@ -1385,7 +1435,7 @@ function dbxDialog(msg) {
     <p class="hint">If connecting doesn't come back here, <a href="#" id="dbxcode">use a code instead</a>.</p>
     <div id="codebox" hidden><div class="grid"><label class="w">Code <input type="text" id="dbxpaste" placeholder="Paste the code from Dropbox" autocapitalize="off" spellcheck="false"></label></div><div class="row"><button class="pill go" id="dbxuse">Connect</button></div></div>`}
   ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}
-  <p class="hint">App version 8</p>`);
+  <p class="hint">App version 9</p>`);
 }
 function cleanFolder(v) { v = '/' + String(v || '').trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); return v === '/' ? '/Aroundnote' : v; }
 async function afterConnect() {
