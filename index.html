@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Aroundnote">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=Spectral:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 /* VOICE: quiet writing tool, nothing between you and the words
    IDEA: Notational Velocity's search-or-create list over FoldingText's folding page
@@ -221,6 +221,8 @@ const FONTS = {
   'Jost':'"Jost",sans-serif',
   'System':'-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
   'IBM Plex Mono':'"IBM Plex Mono",ui-monospace,Menlo,monospace',
+  'New York (serif)':'ui-serif,"New York","Spectral",Georgia,serif',
+  'Spectral (serif)':'"Spectral",Georgia,serif',
   'Georgia':'Georgia,"Times New Roman",serif',
   'Custom':''
 };
@@ -237,7 +239,7 @@ function lum(hex) { const n = parseInt(String(hex).slice(1), 16); if (isNaN(n)) 
 function applyTheme() {
   const t = curTheme(), r = html.style;
   for (const [k] of COLORS) r.setProperty('--' + k, t[k] || (k === 'list' ? t.link : t.ink));
-  r.setProperty('--font', fontStack(t));
+  r.setProperty('--font', fontStack(settings.font ? {font: settings.font, customFont: settings.customFont || ''} : t));
   r.setProperty('--weight', t.weight);
   r.setProperty('--size', t.size + 'px');
   r.setProperty('--lh', t.lh);
@@ -937,6 +939,8 @@ function renderAppearance() {
   <div class="themes">${allThemes().map(x => `<button class="th${x.id === t.id ? ' on' : ''}" data-t="${esc(x.id)}" style="background:${esc(x.bg)};color:${esc(x.ink)};font-family:${esc(fontStack(x))}"><b style="color:${esc(x.head)}">Aa</b>${esc(x.name)}</button>`).join('')}</div>
   <div class="row"><button class="pill" id="dup">${t.builtin ? 'Customise a copy' : 'Duplicate'}</button>${t.builtin ? '' : '<button class="pill" id="rm">Delete theme</button>'}</div>
   ${t.builtin ? '<p class="hint">Built-in themes stay as they are. Make a copy to change colours, font and spacing.</p>' : ''}
+  <h3>Font for all themes</h3>
+  <div class="grid"><label class="w">Font <select id="gfont"><option value="">Theme's own (${esc(t.font)})</option>${Object.keys(FONTS).filter(f => f !== 'Custom').map(f => `<option${f === settings.font ? ' selected' : ''}>${f}</option>`).join('')}</select></label></div>
   <h3>Colours</h3>
   <div class="grid">${t.builtin ? '' : `<label class="w">Name <input type="text" data-k="name" value="${esc(t.name)}"></label>`}
     ${COLORS.map(([k, l]) => `<label><input type="color" data-k="${k}" value="${esc(t[k] || (k === 'list' ? t.link : t.ink))}"${ro}>${l}</label>`).join('')}</div>
@@ -965,7 +969,9 @@ panel.addEventListener('click', e => {
   }
 });
 panel.addEventListener('input', e => {
-  const el = e.target, k = el.dataset.k, t = curTheme(); if (!k || t.builtin) return;
+  const el = e.target;
+  if (el.id === 'gfont') { settings.font = el.value; applyTheme(); touchSettings(); return; }
+  const k = el.dataset.k, t = curTheme(); if (!k || t.builtin) return;
   t[k] = ['size', 'lh', 'measure', 'weight'].includes(k) ? +el.value : el.value;
   const out = el.parentElement.querySelector('output');
   if (out) out.textContent = el.value + (k === 'size' ? 'px' : k === 'measure' ? 'em' : '');
@@ -1379,7 +1385,7 @@ function dbxDialog(msg) {
     <p class="hint">If connecting doesn't come back here, <a href="#" id="dbxcode">use a code instead</a>.</p>
     <div id="codebox" hidden><div class="grid"><label class="w">Code <input type="text" id="dbxpaste" placeholder="Paste the code from Dropbox" autocapitalize="off" spellcheck="false"></label></div><div class="row"><button class="pill go" id="dbxuse">Connect</button></div></div>`}
   ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}
-  <p class="hint">App version 7</p>`);
+  <p class="hint">App version 8</p>`);
 }
 function cleanFolder(v) { v = '/' + String(v || '').trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); return v === '/' ? '/Aroundnote' : v; }
 async function afterConnect() {
