@@ -95,7 +95,7 @@ button,input,select{font:inherit;color:inherit}
 #main.blank #bar{visibility:hidden}
 
 /* the page */
-#doc{position:relative;max-width:var(--measure);margin:0 auto;padding:18px 24px 45vh 40px;min-height:100%;outline:none;white-space:pre-wrap;overflow-wrap:break-word;font-family:var(--font);font-weight:var(--weight);font-size:var(--size);line-height:var(--lh);color:var(--ink);caret-color:var(--accent);cursor:text}
+#doc{position:relative;tab-size:3;-moz-tab-size:3;max-width:var(--measure);margin:0 auto;padding:18px 24px 45vh 40px;min-height:100%;outline:none;white-space:pre-wrap;overflow-wrap:break-word;font-family:var(--font);font-weight:var(--weight);font-size:var(--size);line-height:var(--lh);color:var(--ink);caret-color:var(--accent);cursor:text}
 #doc:focus,#doc:focus-visible{outline:none}
 #doc>div{position:relative}
 #doc.empty::before{content:"Start writing…";position:absolute;color:var(--muted);pointer-events:none}
@@ -495,6 +495,51 @@ function continueList() {
   document.execCommand('insertText', false, m[1] + mark + ' ' + (m[5] ? '[ ] ' : ''));
 }
 let busy = false;
+/* Tab / Shift-Tab: headings gain or lose a #, list items and lines indent or outdent */
+function rangeIn(d, from, to) {
+  const r = document.createRange(), w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
+  let n, pos = 0, setS = false;
+  while ((n = w.nextNode())) {
+    const end = pos + n.length;
+    if (!setS && from <= end) { r.setStart(n, from - pos); setS = true; }
+    if (setS && to <= end) { r.setEnd(n, to - pos); return r; }
+    pos = end;
+  }
+  r.selectNodeContents(d); r.collapse(true); return r;
+}
+function replaceAt(d, from, to, text) {
+  const s = getSelection(); s.removeAllRanges(); s.addRange(rangeIn(d, from, to));
+  if (text) document.execCommand('insertText', false, text); else document.execCommand('delete');
+}
+function indent(out) {
+  const s = getSelection(); if (!s.rangeCount) return;
+  const r = s.getRangeAt(0), all = lines();
+  const a = lineOf(r.startContainer, r.startOffset, false), b = lineOf(r.endContainer, r.endOffset, true);
+  if (!a || !b) return;
+  const ia = all.indexOf(a), ib = Math.max(ia, all.indexOf(b));
+  const single = ia === ib, c = caretPos();
+  const col0 = single && c ? c.col : 0;
+  if (single && !out && !levelOf(a.textContent) && !/^\s*([-*+]|\d+[.)])\s/.test(a.textContent) && col0 > 0) {
+    document.execCommand('insertText', false, '\t'); return;
+  }
+  let delta = 0;
+  for (let i = ia; i <= ib; i++) {
+    const d = lines()[i]; if (!d || d.classList.contains('hid')) continue;
+    const t = d.textContent, lvl = levelOf(t);
+    let dd = 0;
+    if (lvl) {
+      if (out && lvl > 1) { replaceAt(d, 0, 1, ''); dd = -1; }
+      else if (!out && lvl < 6) { replaceAt(d, 0, 0, '#'); dd = 1; }
+    } else if (!out) { replaceAt(d, 0, 0, '\t'); dd = 1; }
+    else {
+      const m = /^(\t| {1,4})/.exec(t);
+      if (m) { replaceAt(d, 0, m[1].length, ''); dd = -m[1].length; }
+    }
+    if (i === ia) delta = dd;
+  }
+  if (single) setCaret(ia, Math.max(0, col0 + delta));
+  else { const sel = getSelection(), rr = document.createRange(), first = lines()[ia], last = lines()[ib]; rr.setStart(first, 0); rr.setEnd(last, last.childNodes.length); sel.removeAllRanges(); sel.addRange(rr); }
+}
 /* never let an edit remove text that is folded out of sight:
    if it would, open the section instead and cancel the edit */
 function lineOf(node, off, end) {
@@ -582,7 +627,7 @@ doc.addEventListener('keydown', e => {
     }
   }
   if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); document.execCommand('insertParagraph'); return; }
-  if (e.key === 'Tab') { e.preventDefault(); document.execCommand('insertText', false, '\t'); return; }
+  if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); indent(e.shiftKey); return; }
   if (e.key === 'Escape') { e.preventDefault(); if (document.body.classList.contains('focus')) setFocus(false); else { qIn.focus(); qIn.select(); } return; }
   if (!mod) return;
   const k = e.key.toLowerCase();
@@ -1435,7 +1480,7 @@ function dbxDialog(msg) {
     <p class="hint">If connecting doesn't come back here, <a href="#" id="dbxcode">use a code instead</a>.</p>
     <div id="codebox" hidden><div class="grid"><label class="w">Code <input type="text" id="dbxpaste" placeholder="Paste the code from Dropbox" autocapitalize="off" spellcheck="false"></label></div><div class="row"><button class="pill go" id="dbxuse">Connect</button></div></div>`}
   ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}
-  <p class="hint">App version 9</p>`);
+  <p class="hint">App version 10</p>`);
 }
 function cleanFolder(v) { v = '/' + String(v || '').trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); return v === '/' ? '/Aroundnote' : v; }
 async function afterConnect() {
