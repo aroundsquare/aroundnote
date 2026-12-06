@@ -210,7 +210,9 @@ addEventListener('resize', fit); fit();
 /* ---------- themes ---------- */
 const BUILTIN = [
   {id:'sol-light', name:'Solarized Light', builtin:true, bg:'#fdf6e3', side:'#eee8d5', ink:'#657b83', muted:'#93a1a1', head:'#268bd2', accent:'#cb4b16', link:'#6c71c4', list:'#2aa198', sel:'#e3dcc3', font:'Futura', customFont:'', weight:500, size:18, lh:1.6, measure:40},
-  {id:'sol-dark', name:'Solarized Dark', builtin:true, bg:'#002b36', side:'#073642', ink:'#839496', muted:'#586e75', head:'#268bd2', accent:'#b58900', link:'#6c71c4', list:'#2aa198', sel:'#0d4654', font:'Futura', customFont:'', weight:500, size:18, lh:1.6, measure:40}
+  {id:'sol-dark', name:'Solarized Dark', builtin:true, bg:'#002b36', side:'#073642', ink:'#839496', muted:'#586e75', head:'#268bd2', accent:'#b58900', link:'#6c71c4', list:'#2aa198', sel:'#0d4654', font:'Futura', customFont:'', weight:500, size:18, lh:1.6, measure:40},
+  {id:'grey-light', name:'Greyscale', builtin:true, bg:'#fafafa', side:'#efefef', ink:'#3a3a3a', muted:'#9c9c9c', head:'#111111', accent:'#5c5c5c', link:'#4a4a4a', list:'#6e6e6e', sel:'#e0e0e0', font:'Futura', customFont:'', weight:500, size:18, lh:1.6, measure:40},
+  {id:'grey-dark', name:'Greyscale Dark', builtin:true, bg:'#1b1b1b', side:'#252525', ink:'#c8c8c8', muted:'#6c6c6c', head:'#f4f4f4', accent:'#bdbdbd', link:'#dcdcdc', list:'#9e9e9e', sel:'#3a3a3a', font:'Futura', customFont:'', weight:500, size:18, lh:1.6, measure:40}
 ];
 const FONTS = {
   'Futura':'"Futura","Futura PT","Jost",sans-serif',
@@ -1377,7 +1379,7 @@ function dbxDialog(msg) {
     <p class="hint">If connecting doesn't come back here, <a href="#" id="dbxcode">use a code instead</a>.</p>
     <div id="codebox" hidden><div class="grid"><label class="w">Code <input type="text" id="dbxpaste" placeholder="Paste the code from Dropbox" autocapitalize="off" spellcheck="false"></label></div><div class="row"><button class="pill go" id="dbxuse">Connect</button></div></div>`}
   ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}
-  <p class="hint">App version 6</p>`);
+  <p class="hint">App version 7</p>`);
 }
 function cleanFolder(v) { v = '/' + String(v || '').trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); return v === '/' ? '/Aroundnote' : v; }
 async function afterConnect() {
