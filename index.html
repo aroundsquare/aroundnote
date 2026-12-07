@@ -40,7 +40,7 @@ button,input,select{font:inherit;color:inherit}
 #q:focus{outline:none;border-color:var(--muted)}
 #q::placeholder{color:var(--muted)}
 #list{flex:1;overflow:auto;margin:0;padding:0 6px 8px;list-style:none;overscroll-behavior:contain}
-.item{position:relative;overflow:hidden;border-radius:8px;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.item{position:relative;overflow:hidden;border-radius:8px;touch-action:pan-y;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .item .sw{position:relative;z-index:1;padding:9px 12px;background:var(--side);transition:transform .22s ease}
 .item+.item{margin-top:1px}
 .item.sel .sw,.item.pressed .sw{background:var(--sel)}
@@ -98,7 +98,8 @@ button,input,select{font:inherit;color:inherit}
 #doc{position:relative;tab-size:3;-moz-tab-size:3;max-width:var(--measure);margin:0 auto;padding:18px 24px 45vh 40px;min-height:100%;outline:none;white-space:pre-wrap;overflow-wrap:break-word;font-family:var(--font);font-weight:var(--weight);font-size:var(--size);line-height:var(--lh);color:var(--ink);caret-color:var(--accent);cursor:text}
 #doc:focus,#doc:focus-visible{outline:none}
 #doc>div{position:relative}
-#doc.big>div{content-visibility:auto;contain-intrinsic-size:auto 1.6em}
+#doc.big>div{content-visibility:auto;margin-left:-40px;padding-left:40px}
+#doc.big .h::before{left:4px}
 #doc.empty::before{content:"Start writing…";position:absolute;color:var(--muted);pointer-events:none}
 #doc .h{color:var(--head);font-weight:600}
 #doc .h1{font-size:1.5em;line-height:1.3;padding-top:.3em}
@@ -332,6 +333,9 @@ function syncActive() {
 function getText() { return lines().map(d => d.textContent).join('\n').replace(/\u00a0/g, ' '); }
 
 function decorate(typing) {
+  const bigDoc = doc.children.length > 300;
+  let perRow = 70, lhNow = 28;
+  if (bigDoc) { const cs = getComputedStyle(doc), fs = parseFloat(cs.fontSize) || 18; lhNow = (parseFloat(cs.lineHeight) || fs * 1.6); perRow = Math.max(20, Math.floor((doc.clientWidth - 64) / (fs * 0.5))); }
   let fence = false, hideL = 0;
   for (const d of doc.children) {
     const t = d.textContent;
@@ -349,6 +353,7 @@ function decorate(typing) {
     if (hidden) cls += ' hid';
     cls = cls.trim();
     if (d.className !== cls) d.className = cls;
+    if (bigDoc) { const est = 'auto ' + (Math.max(1, Math.ceil(t.length / perRow)) * (lvl ? 1.4 : 1) * lhNow).toFixed(1) + 'px'; if (d._est !== est) { d.style.containIntrinsicSize = est; d._est = est; } }
   }
   const big = doc.children.length > 300;
   doc.classList.toggle('big', big);
@@ -1057,13 +1062,12 @@ list.addEventListener('touchmove', e => {
   const t = e.touches[0], dx = t.clientX - swp.x0, dy = t.clientY - swp.y0;
   if (!swp.mode && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) swp.mode = Math.abs(dx) > Math.abs(dy) * 1.2 && (dx < 0 || swp.base) ? 'h' : 'v';
   if (swp.mode !== 'h') return;
-  e.preventDefault();
   swp.li.classList.add('swiping');
   if (press) { clearTimeout(press.timer); press = null; }
   const w = swp.li.offsetWidth;
   swp.x = Math.min(0, Math.max(-w, swp.base + dx));
   const i = swInner(swp.li); i.style.transition = 'none'; i.style.transform = `translateX(${swp.x}px)`;
-}, {passive: false});
+}, {passive: true});
 list.addEventListener('touchend', () => {
   if (!swp) return;
   const s = swp; swp = null;
@@ -1176,9 +1180,10 @@ document.addEventListener('touchstart', e => {
   const t = e.touches[0];
   sw = t && e.touches.length === 1 && t.clientX < 28 ? {x: t.clientX, y: t.clientY, t: Date.now()} : null;
   peek = sw && isPhone() && B2.classList.contains('focus') && dlg.hidden ? {x0: t.clientX, y0: t.clientY, on: false, dx: 0, t: Date.now()} : null;
+  if (peek) document.addEventListener('touchmove', peekMove, {passive: false});
 }, {passive: true});
 /* full screen on iPhone: drag in from the left edge and the page slides away to reveal the list */
-document.addEventListener('touchmove', e => {
+function peekMove(e) {
   if (!peek) return;
   const t = e.touches[0], dx = t.clientX - peek.x0, dy = t.clientY - peek.y0;
   if (!peek.on) {
@@ -1190,7 +1195,8 @@ document.addEventListener('touchmove', e => {
   e.preventDefault();
   peek.dx = Math.max(0, dx);
   main.style.transition = 'none'; main.style.transform = `translateX(${peek.dx}px)`;
-}, {passive: false});
+}
+const peekOff = () => document.removeEventListener('touchmove', peekMove, {passive: false});
 function endPeek(go) {
   main.style.transition = 'transform .26s cubic-bezier(.2,.8,.2,1)';
   main.style.transform = go ? 'translateX(100%)' : 'translateX(0)';
@@ -1201,6 +1207,7 @@ function endPeek(go) {
   }, 270);
 }
 document.addEventListener('touchend', e => {
+  peekOff();
   if (peek && peek.on) {
     const w = innerWidth, fast = peek.dx > 40 && peek.dx / Math.max(1, Date.now() - peek.t) > 0.5;
     endPeek(peek.dx > w * 0.35 || fast); peek = null; sw = null; return;
@@ -1210,7 +1217,7 @@ document.addEventListener('touchend', e => {
   if (t && t.clientX - sw.x > 70 && Math.abs(t.clientY - sw.y) < 60) goBack();
   sw = null;
 }, {passive: true});
-document.addEventListener('touchcancel', () => { if (peek && peek.on) endPeek(false); peek = null; });
+document.addEventListener('touchcancel', () => { peekOff(); if (peek && peek.on) endPeek(false); peek = null; });
 document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && !e.shiftKey && !e.altKey && (e.key === 'l' || e.key === 'k')) { e.preventDefault(); setFocus(false); qIn.focus(); qIn.select(); }
@@ -1684,7 +1691,7 @@ function dbxDialog(msg) {
     <p class="hint">If connecting doesn't come back here, <a href="#" id="dbxcode">use a code instead</a>.</p>
     <div id="codebox" hidden><div class="grid"><label class="w">Code <input type="text" id="dbxpaste" placeholder="Paste the code from Dropbox" autocapitalize="off" spellcheck="false"></label></div><div class="row"><button class="pill go" id="dbxuse">Connect</button></div></div>`}
   ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}
-  <p class="hint">App version 13</p>`);
+  <p class="hint">App version 14</p>`);
 }
 function cleanFolder(v) { v = '/' + String(v || '').trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); return v === '/' ? '/Aroundnote' : v; }
 async function afterConnect() {
