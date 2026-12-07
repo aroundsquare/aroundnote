@@ -108,6 +108,11 @@ button,input,select{font:inherit;color:inherit}
 #doc .folded::before{content:"\25B8";color:var(--accent);opacity:1}
 #doc .folded::after{content:"\2026";margin-left:.45em;padding:0 .5em;border-radius:6px;background:var(--sel);color:var(--accent);font-size:.75em;vertical-align:.12em}
 #doc .hid{display:none}
+#doc .dragging{opacity:.35}
+body.dragmode,body.dragmode *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
+#dropbar{position:fixed;height:3px;border-radius:2px;background:var(--accent);z-index:40;pointer-events:none}
+#dropbar[hidden],#ghost[hidden]{display:none}
+#ghost{position:fixed;z-index:41;pointer-events:none;max-width:60vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--bg);color:var(--head);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:600 14px var(--font);box-shadow:0 8px 24px rgba(0,0,0,.18)}
 #doc .li{color:var(--list)}
 #doc .m-st{font-weight:700}
 #doc .m-em{font-style:italic}
@@ -474,11 +479,120 @@ function hashHit(d, x, y) {
   return x >= b.left - 42 && x <= b.right + 4 && y >= b.top - 6 && y <= b.bottom + 6;
 }
 function lineAt(e) { const t = e.target; return t && t.nodeType === 1 && t !== doc && t.closest ? t.closest('#doc > div') : null; }
+/* Folded sections move as one block, like an outliner:
+   sdrag a folded heading's arrow (any device), or triple-click a folded heading and sdrag it (mouse).
+   Expanded headings keep ordinary text behaviour. */
+let pend = null, sdrag = null, lastMove = null;
+function sectionOf(h) {
+  const lvl = levelOf(h.textContent), out = [h];
+  for (let n = h.nextElementSibling; n; n = n.nextElementSibling) { const l = levelOf(n.textContent); if (l && l <= lvl) break; out.push(n); }
+  return out;
+}
+const dropBar = document.createElement('div'); dropBar.id = 'dropbar'; dropBar.hidden = true;
+const ghost = document.createElement('div'); ghost.id = 'ghost'; ghost.hidden = true;
+document.body.append(dropBar, ghost);
+function startDrag(h, x, y) {
+  const sec = sectionOf(h);
+  sdrag = {h, sec, set: new Set(sec), target: undefined, x, y};
+  sec.forEach(n => n.classList.add('dragging'));
+  ghost.textContent = h.textContent + (sec.length > 1 ? `  ·  ${sec.length - 1} line${sec.length > 2 ? 's' : ''}` : '');
+  ghost.hidden = false; document.body.classList.add('dragmode');
+  getSelection().removeAllRanges();
+  moveDrag(x, y);
+}
+let scrollTimer = null;
+function moveDrag(x, y) {
+  if (!sdrag) return;
+  sdrag.x = x; sdrag.y = y;
+  ghost.style.left = (x + 14) + 'px'; ghost.style.top = (y - 12) + 'px';
+  const ed = $('#ed'), er = ed.getBoundingClientRect();
+  clearInterval(scrollTimer);
+  if (y < er.top + 40 || y > er.bottom - 40) scrollTimer = setInterval(() => { ed.scrollTop += y < er.top + 40 ? -14 : 14; findDrop(); }, 30);
+  findDrop();
+}
+function findDrop() {
+  const vis = lines().filter(n => !n.classList.contains('hid'));
+  let target = null, barY = null;           /* insert before `target` (null = at the end) */
+  for (const n of vis) {
+    const r = n.getBoundingClientRect();
+    if (sdrag.y < r.top + r.height / 2) { target = n; barY = r.top; break; }
+  }
+  if (target) {
+    /* never between a folded heading and its hidden lines, nor inside the dragged block */
+    const prev = target.previousElementSibling;
+    if (target.classList.contains('hid')) target = null;
+    if (prev && prev.classList.contains('hid') && !target) target = null;
+  }
+  const last = vis[vis.length - 1];
+  if (!target) { const r = last.getBoundingClientRect(); barY = r.bottom; }
+  sdrag.target = target && sdrag.set.has(target) ? undefined : target;
+  if (sdrag.target === undefined) { dropBar.hidden = true; return; }
+  const dr = doc.getBoundingClientRect();
+  dropBar.hidden = false; dropBar.style.top = (barY - 1) + 'px'; dropBar.style.left = (dr.left + 24) + 'px'; dropBar.style.width = Math.max(40, dr.width - 48) + 'px';
+}
+function endDrag(cancel) {
+  if (!sdrag) return;
+  clearInterval(scrollTimer);
+  const {sec, target} = sdrag;
+  sec.forEach(n => n.classList.remove('dragging'));
+  dropBar.hidden = true; ghost.hidden = true; document.body.classList.remove('dragmode');
+  sdrag = null;
+  if (cancel || target === undefined || target === sec[sec.length - 1].nextElementSibling) return;
+  const n = byId(cur); if (n) snap(n.id, n.title, n.body);
+  const after = sec[sec.length - 1].nextElementSibling;
+  const frag = document.createDocumentFragment(); sec.forEach(x => frag.appendChild(x));
+  if (target) doc.insertBefore(frag, target); else doc.appendChild(frag);
+  lastMove = {sec, back: after};
+  decorate(); rememberFolds(); changed();
+  sec[0].scrollIntoView({block: 'nearest'});
+  setStatus(null, 'Moved · ⌘Z to undo');
+}
+function undoMove() {
+  if (!lastMove) return false;
+  const {sec, back} = lastMove; lastMove = null;
+  if (!sec.every(x => x.parentNode === doc) || (back && back.parentNode !== doc)) return false;
+  const frag = document.createDocumentFragment(); sec.forEach(x => frag.appendChild(x));
+  if (back) doc.insertBefore(frag, back); else doc.appendChild(frag);
+  decorate(); rememberFolds(); changed(); setStatus(null, 'Move undone');
+  return true;
+}
+doc.addEventListener('beforeinput', e => { if (e.inputType === 'historyUndo' && lastMove) { if (undoMove()) e.preventDefault(); } else if (e.inputType !== 'historyUndo') lastMove = null; }, true);
+doc.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && lastMove) { if (undoMove()) e.preventDefault(); } }, true);
+
 doc.addEventListener('pointerdown', e => {
   if (e.button > 0) return;
   const d = lineAt(e);
-  if (d && hashHit(d, e.clientX, e.clientY)) { e.preventDefault(); toggleFold(d, false); }
+  if (d && hashHit(d, e.clientX, e.clientY)) {
+    e.preventDefault();
+    pend = {d, x: e.clientX, y: e.clientY, id: e.pointerId, folded: folded.has(d)};
+    try { doc.setPointerCapture(e.pointerId); } catch (err) {}
+  }
 });
+doc.addEventListener('pointermove', e => {
+  if (sdrag) { moveDrag(e.clientX, e.clientY); return; }
+  if (pend && Math.hypot(e.clientX - pend.x, e.clientY - pend.y) > 6) { if (pend.folded) { const d = pend.d; pend = null; startDrag(d, e.clientX, e.clientY); } else pend.moved = true; }
+});
+doc.addEventListener('pointerup', e => {
+  if (sdrag) { endDrag(false); return; }
+  if (pend) { const d = pend.d, moved = pend.moved; pend = null; if (!moved) toggleFold(d, false); }
+});
+doc.addEventListener('pointercancel', () => { pend = null; endDrag(true); });
+/* triple-click a folded heading, then sdrag it */
+doc.addEventListener('dragstart', e => {
+  const s = getSelection(); if (!s.rangeCount) return;
+  const r = s.getRangeAt(0), a = lineOf(r.startContainer, r.startOffset, false);
+  if (!a || !folded.has(a) || !levelOf(a.textContent)) return;
+  if (colIn(a, r.startContainer, r.startOffset) !== 0) return;
+  const b = lineOf(r.endContainer, r.endOffset, true);
+  const whole = (b === a && colIn(a, r.endContainer, r.endOffset) >= a.textContent.length) || (b !== a && b && colIn(b, r.endContainer, r.endOffset) === 0 && lines().indexOf(b) <= lines().indexOf(sectionOf(a).slice(-1)[0]) + 1);
+  if (!whole) return;
+  e.preventDefault();
+  startDrag(a, e.clientX, e.clientY);
+  const mv = ev => moveDrag(ev.clientX, ev.clientY);
+  const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); endDrag(false); };
+  document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && sdrag) endDrag(true); });
 doc.addEventListener('touchstart', e => {
   const d = lineAt(e), t = e.touches[0];
   if (d && t && hashHit(d, t.clientX, t.clientY)) e.preventDefault();
@@ -1507,7 +1621,7 @@ function dbxDialog(msg) {
     <p class="hint">If connecting doesn't come back here, <a href="#" id="dbxcode">use a code instead</a>.</p>
     <div id="codebox" hidden><div class="grid"><label class="w">Code <input type="text" id="dbxpaste" placeholder="Paste the code from Dropbox" autocapitalize="off" spellcheck="false"></label></div><div class="row"><button class="pill go" id="dbxuse">Connect</button></div></div>`}
   ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}
-  <p class="hint">App version 11</p>`);
+  <p class="hint">App version 12</p>`);
 }
 function cleanFolder(v) { v = '/' + String(v || '').trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); return v === '/' ? '/Aroundnote' : v; }
 async function afterConnect() {
