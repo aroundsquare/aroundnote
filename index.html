@@ -126,6 +126,12 @@ body.dragmode,body.dragmode *{cursor:grabbing!important;user-select:none;-webkit
 #doc .code{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-size:.85em;color:var(--accent)}
 #doc .hr{color:var(--muted);letter-spacing:.3em}
 
+/* list-on-top layout on wide windows */
+body.ltop{grid-template-columns:minmax(0,1fr);grid-template-rows:var(--listH) 22px minmax(0,1fr)}
+body.ltop #side{padding-left:0}
+body.ltop #handle{cursor:row-resize;border-right:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+body.ltop #handle i{width:40px;height:4px}
+body.ltop.focus{grid-template-columns:minmax(0,1fr);grid-template-rows:0 0 minmax(0,1fr)}
 /* full-screen writing */
 body.focus{grid-template-columns:0 0 minmax(0,1fr)}
 body.focus #side,body.focus #handle{visibility:hidden}
@@ -249,6 +255,7 @@ function fontStack(t) {
 }
 function lum(hex) { const n = parseInt(String(hex).slice(1), 16); if (isNaN(n)) return 1; return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; }
 function applyTheme() {
+  document.body.classList.toggle('ltop', settings.layout === 'top');
   const t = curTheme(), r = html.style;
   for (const [k] of COLORS) r.setProperty('--' + k, t[k] || (k === 'list' ? t.link : t.ink));
   r.setProperty('--font', fontStack(settings.font ? {font: settings.font, customFont: settings.customFont || ''} : t));
@@ -1149,7 +1156,7 @@ applyLayout();
 handle.addEventListener('pointerdown', e => {
   e.preventDefault(); handle.setPointerCapture(e.pointerId); handle.classList.add('drag');
   const move = ev => {
-    if (isPhone()) { const h = parseFloat(getComputedStyle(html).getPropertyValue('--vh')) || innerHeight; lay.listH = Math.round(Math.max(12, Math.min(80, (ev.clientY - 11) / h * 100))); }
+    if (isPhone() || document.body.classList.contains('ltop')) { const h = parseFloat(getComputedStyle(html).getPropertyValue('--vh')) || innerHeight; lay.listH = Math.round(Math.max(12, Math.min(80, (ev.clientY - 11) / h * 100))); }
     else lay.sideW = Math.round(Math.max(200, Math.min(innerWidth * .6, ev.clientX - 3)));
     applyLayout();
   };
@@ -1244,6 +1251,8 @@ function renderAppearance() {
   <div class="themes">${allThemes().map(x => `<button class="th${x.id === t.id ? ' on' : ''}" data-t="${esc(x.id)}" style="background:${esc(x.bg)};color:${esc(x.ink)};font-family:${esc(fontStack(x))}"><b style="color:${esc(x.head)}">Aa</b>${esc(x.name)}</button>`).join('')}</div>
   <div class="row"><button class="pill" id="dup">${t.builtin ? 'Customise a copy' : 'Duplicate'}</button>${t.builtin ? '' : '<button class="pill" id="rm">Delete theme</button>'}</div>
   ${t.builtin ? '<p class="hint">Built-in themes stay as they are. Make a copy to change colours, font and spacing.</p>' : ''}
+  <h3>Layout</h3>
+  <div class="grid"><label class="w">Note list <select id="glayout"><option value=""${settings.layout === 'top' ? '' : ' selected'}>Auto, based on width</option><option value="top"${settings.layout === 'top' ? ' selected' : ''}>Always on top</option></select></label></div>
   <h3>Font for all themes</h3>
   <div class="grid"><label class="w">Font <select id="gfont"><option value="">Theme's own (${esc(t.font)})</option>${Object.keys(FONTS).filter(f => f !== 'Custom').map(f => `<option${f === settings.font ? ' selected' : ''}>${f}</option>`).join('')}</select></label></div>
   <h3>Colours</h3>
@@ -1275,6 +1284,7 @@ panel.addEventListener('click', e => {
 });
 panel.addEventListener('input', e => {
   const el = e.target;
+  if (el.id === 'glayout') { settings.layout = el.value; applyTheme(); touchSettings(); return; }
   if (el.id === 'gfont') { settings.font = el.value; applyTheme(); touchSettings(); return; }
   const k = el.dataset.k, t = curTheme(); if (!k || t.builtin) return;
   t[k] = ['size', 'lh', 'measure', 'weight'].includes(k) ? +el.value : el.value;
@@ -1691,7 +1701,7 @@ function dbxDialog(msg) {
     <p class="hint">If connecting doesn't come back here, <a href="#" id="dbxcode">use a code instead</a>.</p>
     <div id="codebox" hidden><div class="grid"><label class="w">Code <input type="text" id="dbxpaste" placeholder="Paste the code from Dropbox" autocapitalize="off" spellcheck="false"></label></div><div class="row"><button class="pill go" id="dbxuse">Connect</button></div></div>`}
   ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}
-  <p class="hint">App version 14</p>`);
+  <p class="hint">App version 15</p>`);
 }
 function cleanFolder(v) { v = '/' + String(v || '').trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); return v === '/' ? '/Aroundnote' : v; }
 async function afterConnect() {
