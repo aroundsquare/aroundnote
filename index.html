@@ -98,6 +98,7 @@ button,input,select{font:inherit;color:inherit}
 #doc{position:relative;tab-size:3;-moz-tab-size:3;max-width:var(--measure);margin:0 auto;padding:18px 24px 45vh 40px;min-height:100%;outline:none;white-space:pre-wrap;overflow-wrap:break-word;font-family:var(--font);font-weight:var(--weight);font-size:var(--size);line-height:var(--lh);color:var(--ink);caret-color:var(--accent);cursor:text}
 #doc:focus,#doc:focus-visible{outline:none}
 #doc>div{position:relative}
+#doc.big>div{content-visibility:auto;contain-intrinsic-size:auto 1.6em}
 #doc.empty::before{content:"Start writing…";position:absolute;color:var(--muted);pointer-events:none}
 #doc .h{color:var(--head);font-weight:600}
 #doc .h1{font-size:1.5em;line-height:1.3;padding-top:.3em}
@@ -147,6 +148,8 @@ body.focus #fs{display:none}
   #doc{padding:10px 16px 45vh 36px}
   body.focus{grid-template-columns:minmax(0,1fr);grid-template-rows:0 0 minmax(0,1fr)}
   body.focus #main{padding-top:env(safe-area-inset-top)}
+  body.peeking #main{position:fixed;inset:0;z-index:15;padding-top:env(safe-area-inset-top);background:var(--bg);box-shadow:-10px 0 30px rgba(0,0,0,.2);will-change:transform}
+  body.peeking .foot{transform:translateY(110%)}
   body.focus #bar{opacity:1;position:static}
   body.focus #doc{padding-top:18px}
   #expone{display:none}
@@ -328,7 +331,7 @@ function syncActive() {
 }
 function getText() { return lines().map(d => d.textContent).join('\n').replace(/\u00a0/g, ' '); }
 
-function decorate() {
+function decorate(typing) {
   let fence = false, hideL = 0;
   for (const d of doc.children) {
     const t = d.textContent;
@@ -347,10 +350,35 @@ function decorate() {
     cls = cls.trim();
     if (d.className !== cls) d.className = cls;
   }
-  for (const d of doc.children) if (d !== active) renderLine(d);
+  const big = doc.children.length > 300;
+  doc.classList.toggle('big', big);
+  if (!big) { for (const d of doc.children) if (d !== active) renderLine(d); }
+  else if (typing) { const c = caretLine(); for (const d of [c && c.previousElementSibling, c, c && c.nextElementSibling]) if (d && d !== active) renderLine(d); }
+  else renderLater();
   doc.classList.toggle('empty', doc.children.length <= 1 && !doc.textContent);
 }
 
+/* long notes: style the lines on screen first, the rest a little at a time */
+let rq = null;
+function visibleLines() {
+  const L = lines(), ed = $('#ed'), er = ed.getBoundingClientRect();
+  let lo = 0, hi = L.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (L[mid].getBoundingClientRect().bottom < er.top) lo = mid + 1; else hi = mid; }
+  const out = [];
+  for (let i = lo; i < L.length && out.length < 200; i++) { if (L[i].getBoundingClientRect().top > er.bottom + er.height) break; out.push(L[i]); }
+  return out;
+}
+function renderLater() {
+  clearTimeout(rq);
+  for (const d of visibleLines()) if (d !== active) renderLine(d);
+  const L = lines(); let i = 0;
+  const step = () => {
+    const end = Math.min(L.length, i + 150);
+    for (; i < end; i++) { const d = L[i]; if (d.parentNode === doc && d !== active) renderLine(d); }
+    if (i < L.length) rq = setTimeout(step, 16);
+  };
+  rq = setTimeout(step, 60);
+}
 /* caret helpers */
 function caretLine() {
   const s = getSelection(); if (!s.rangeCount) return null;
@@ -713,7 +741,7 @@ doc.addEventListener('input', e => {
     normalize(FAST.test(e.inputType || '') && doc.children.length > 150);
     if (e.inputType === 'insertParagraph') continueList();
     if (!e.isComposing) syncActive();
-    decorate(); revealCaret();
+    decorate(doc.children.length > 300 && FAST.test(e.inputType || '')); revealCaret();
   } finally { busy = false; }
   changed();
 });
@@ -1142,13 +1170,47 @@ function goBack() {
   else if (document.body.classList.contains('focus')) setFocus(false);
   else if (document.activeElement === doc || document.activeElement === titleIn) document.activeElement.blur();
 }
-let sw = null;
-document.addEventListener('touchstart', e => { const t = e.touches[0]; sw = t && e.touches.length === 1 && t.clientX < 28 ? {x: t.clientX, y: t.clientY} : null; }, {passive: true});
+let sw = null, peek = null;
+const B2 = document.body;
+document.addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  sw = t && e.touches.length === 1 && t.clientX < 28 ? {x: t.clientX, y: t.clientY, t: Date.now()} : null;
+  peek = sw && isPhone() && B2.classList.contains('focus') && dlg.hidden ? {x0: t.clientX, y0: t.clientY, on: false, dx: 0, t: Date.now()} : null;
+}, {passive: true});
+/* full screen on iPhone: drag in from the left edge and the page slides away to reveal the list */
+document.addEventListener('touchmove', e => {
+  if (!peek) return;
+  const t = e.touches[0], dx = t.clientX - peek.x0, dy = t.clientY - peek.y0;
+  if (!peek.on) {
+    if (Math.abs(dy) > 12 && Math.abs(dy) > dx) { peek = null; return; }
+    if (dx < 10) return;
+    peek.on = true; sw = null;
+    B2.classList.add('peeking'); B2.classList.remove('focus');
+  }
+  e.preventDefault();
+  peek.dx = Math.max(0, dx);
+  main.style.transition = 'none'; main.style.transform = `translateX(${peek.dx}px)`;
+}, {passive: false});
+function endPeek(go) {
+  main.style.transition = 'transform .26s cubic-bezier(.2,.8,.2,1)';
+  main.style.transform = go ? 'translateX(100%)' : 'translateX(0)';
+  setTimeout(() => {
+    main.style.transition = ''; main.style.transform = '';
+    B2.classList.remove('peeking');
+    if (go) { if (document.activeElement === doc) doc.blur(); } else B2.classList.add('focus');
+  }, 270);
+}
 document.addEventListener('touchend', e => {
+  if (peek && peek.on) {
+    const w = innerWidth, fast = peek.dx > 40 && peek.dx / Math.max(1, Date.now() - peek.t) > 0.5;
+    endPeek(peek.dx > w * 0.35 || fast); peek = null; sw = null; return;
+  }
+  peek = null;
   if (!sw) return; const t = e.changedTouches[0];
   if (t && t.clientX - sw.x > 70 && Math.abs(t.clientY - sw.y) < 60) goBack();
   sw = null;
 }, {passive: true});
+document.addEventListener('touchcancel', () => { if (peek && peek.on) endPeek(false); peek = null; });
 document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && !e.shiftKey && !e.altKey && (e.key === 'l' || e.key === 'k')) { e.preventDefault(); setFocus(false); qIn.focus(); qIn.select(); }
@@ -1496,6 +1558,7 @@ function showIfCurrent(n) {
   if (getText() !== n.body) { const c = document.activeElement === doc && caretPos(); rememberFolds(); setText(n.body); restoreFolds(n.id); if (c) setCaret(c.line, c.col); }
   if (document.activeElement !== titleIn) titleIn.value = n.title;
 }
+let pulled = false;
 async function pullEntries(entries, full) {
   const seen = new Set();
   for (const e of entries) {
@@ -1503,7 +1566,7 @@ async function pullEntries(entries, full) {
     if (e['.tag'] === 'deleted') {
       const nid = noteByDbx(null, e.path_lower); if (!nid) continue;
       const n = byId(nid), m = dbx.map[nid]; delete dbx.map[nid];
-      if (n && n.modified === m.synced) { snap(n.id, n.title, n.body); notes = notes.filter(x => x.id !== nid); deleted[nid] = Date.now(); if (cur === nid) closeNote(); }
+      if (n && n.modified === m.synced) { pulled = true; snap(n.id, n.title, n.body); notes = notes.filter(x => x.id !== nid); deleted[nid] = Date.now(); if (cur === nid) closeNote(); }
       continue;
     }
     if (!TEXT.test(e.name) || e.name.startsWith('.')) continue;
@@ -1518,7 +1581,7 @@ async function pullEntries(entries, full) {
       const twin = notes.find(n => !dbx.map[n.id] && safeName(n.title) === stemOf(e.name) && n.body === body);
       if (twin) { dbx.map[twin.id] = {id: e.id, path: e.path_display, rev: e.rev, synced: twin.modified}; continue; }
       const n = {id: uid(), title: stemOf(e.name), ext: /\.(md|markdown)$/i.test(e.name) ? 'md' : 'txt', body, created: Date.parse(e.client_modified) || when, modified: when};
-      notes.push(n); dbx.map[n.id] = {id: e.id, path: e.path_display, rev: e.rev, synced: n.modified};
+      notes.push(n); pulled = true; dbx.map[n.id] = {id: e.id, path: e.path_display, rev: e.rev, synced: n.modified};
       continue;
     }
     const n = byId(nid);
@@ -1529,7 +1592,7 @@ async function pullEntries(entries, full) {
         notes.push(copy);
         setStatus(null, `“${n.title}” changed in two places — kept both`);
       } else snap(n.id, n.title, n.body);
-      n.body = body; n.modified = Math.max(when, n.modified + 1);
+      n.body = body; n.modified = Math.max(when, n.modified + 1); pulled = true;
     }
     Object.assign(m, {id: e.id, path: e.path_display, rev: e.rev, synced: n.modified});
     renameFromFile(nid, e.name);
@@ -1537,7 +1600,7 @@ async function pullEntries(entries, full) {
   }
   if (full) for (const k of Object.keys(dbx.map)) if (!seen.has(dbx.map[k].id)) {
     const n = byId(k), m = dbx.map[k]; delete dbx.map[k];
-    if (n && n.modified === m.synced) { snap(n.id, n.title, n.body); notes = notes.filter(x => x.id !== k); deleted[k] = Date.now(); if (cur === k) closeNote(); }
+    if (n && n.modified === m.synced) { pulled = true; snap(n.id, n.title, n.body); notes = notes.filter(x => x.id !== k); deleted[k] = Date.now(); if (cur === k) closeNote(); }
   }
 }
 function renameFromFile(nid, name) {
@@ -1601,7 +1664,7 @@ async function dbxSync() {
     dbx.err = describeErr(e);
     setStatus(e && e.offline ? 'dbxoff' : 'dbxerr');
   } finally {
-    dbxSave(); saveLocal(); renderList();
+    dbxSave(); if (pulled) { pulled = false; saveLocal(); renderList(); }
     running = false;
     if (again) { again = false; setTimeout(dbxSync, 300); }
   }
@@ -1621,7 +1684,7 @@ function dbxDialog(msg) {
     <p class="hint">If connecting doesn't come back here, <a href="#" id="dbxcode">use a code instead</a>.</p>
     <div id="codebox" hidden><div class="grid"><label class="w">Code <input type="text" id="dbxpaste" placeholder="Paste the code from Dropbox" autocapitalize="off" spellcheck="false"></label></div><div class="row"><button class="pill go" id="dbxuse">Connect</button></div></div>`}
   ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}
-  <p class="hint">App version 12</p>`);
+  <p class="hint">App version 13</p>`);
 }
 function cleanFolder(v) { v = '/' + String(v || '').trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); return v === '/' ? '/Aroundnote' : v; }
 async function afterConnect() {
