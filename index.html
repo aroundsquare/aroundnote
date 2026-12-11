@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script>/* Signing in to Dropbox from the iPhone app: hand the code straight back to the app. */
+if (/[?&]state=ios(&|$)/.test(location.search)) { location.replace('aroundnote://auth' + location.search); }</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fdf6e3">
