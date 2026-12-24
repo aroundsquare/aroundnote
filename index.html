@@ -48,6 +48,7 @@ button,input,select{font:inherit;color:inherit}
 .item.sel .sw,.item.pressed .sw{background:var(--sel)}
 .swdel{position:absolute;top:0;right:0;bottom:0;width:100%;border:0;background:#dc322f;color:#fff;font:600 15px var(--font);text-align:right;padding:0 22px;cursor:pointer;visibility:hidden}
 .item.swiping .swdel{visibility:visible}
+.item .pin{color:var(--accent);font-size:9px;vertical-align:2px;margin-right:6px}
 .item .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
 .item .s{color:var(--muted);font-size:13px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px}
 .item .d{color:var(--muted);font-size:12px;margin-top:3px}
@@ -196,6 +197,10 @@ body.focus #fs{display:none}
 .grid input[type=range]{flex:1;accent-color:var(--accent)}
 .grid output{width:52px;text-align:right;color:var(--muted);font-size:13px;white-space:nowrap}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.fplist{display:flex;flex-direction:column;max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px;margin:8px 0}
+.fprow{text-align:left;padding:11px 14px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;cursor:pointer}
+.fprow:last-child{border-bottom:0}
+.fprow:hover{background:var(--side)}
 .pill{border:1px solid var(--line);background:var(--side);border-radius:8px;padding:8px 14px;cursor:pointer;min-height:40px}
 .pill.go{background:var(--accent);color:var(--bg);border-color:var(--accent)}
 .hint{color:var(--muted);font-size:13px;margin:10px 0 0}
@@ -209,7 +214,7 @@ body.focus #fs{display:none}
 <div id="dlg" hidden><div class="panel" role="dialog" aria-modal="true" id="panel"></div></div>
 
 <script>
-{
+window.__aroundnoteMain = (STORE) => {
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const later = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
@@ -218,6 +223,20 @@ const isPhone = () => matchMedia('(max-width:700px)').matches;
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+/* The big things (notes, history, sync records) go to IndexedDB; small settings stay in localStorage. */
+const KV = {
+  get(k, d) { if (STORE && STORE.db && k in STORE) return STORE[k]; return LS.get(k, d); },
+  set(k, v) {
+    if (STORE && STORE.db) {
+      try {
+        const tx = STORE.db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k);
+        tx.oncomplete = () => { try { localStorage.removeItem(k); } catch (e) {} };
+        return;
+      } catch (e) {}
+    }
+    LS.set(k, v);
+  }
 };
 const html = document.documentElement;
 
@@ -231,7 +250,7 @@ addEventListener('resize', fit); fit();
 const BUILTIN = [
   {id:'sol-light', name:'Solarized Light', builtin:true, bg:'#fdf6e3', side:'#eee8d5', ink:'#657b83', muted:'#93a1a1', head:'#268bd2', accent:'#cb4b16', link:'#6c71c4', list:'#2aa198', sel:'#e3dcc3', font:'Futura', customFont:'', weight:500, size:18, lh:1.6, measure:40},
   {id:'sol-dark', name:'Solarized Dark', builtin:true, bg:'#002b36', side:'#073642', ink:'#839496', muted:'#586e75', head:'#268bd2', accent:'#b58900', link:'#6c71c4', list:'#2aa198', sel:'#0d4654', font:'Futura', customFont:'', weight:500, size:18, lh:1.6, measure:40},
-  {id:'grey-light', name:'Greyscale', builtin:true, bg:'#fafafa', side:'#efefef', ink:'#3a3a3a', muted:'#9c9c9c', head:'#111111', accent:'#5c5c5c', link:'#4a4a4a', list:'#6e6e6e', sel:'#e0e0e0', font:'Futura', customFont:'', weight:500, size:18, lh:1.6, measure:40},
+  {id:'grey-light', name:'Greyscale Light', builtin:true, bg:'#fafafa', side:'#efefef', ink:'#3a3a3a', muted:'#9c9c9c', head:'#111111', accent:'#5c5c5c', link:'#4a4a4a', list:'#6e6e6e', sel:'#d2d2d2', font:'Futura', customFont:'', weight:500, size:18, lh:1.6, measure:40},
   {id:'grey-dark', name:'Greyscale Dark', builtin:true, bg:'#1b1b1b', side:'#252525', ink:'#c8c8c8', muted:'#6c6c6c', head:'#f4f4f4', accent:'#bdbdbd', link:'#dcdcdc', list:'#9e9e9e', sel:'#3a3a3a', font:'Futura', customFont:'', weight:500, size:18, lh:1.6, measure:40}
 ];
 const FONTS = {
@@ -270,13 +289,13 @@ function applyTheme() {
 }
 
 /* ---------- notes state ---------- */
-let notes = LS.get('foldnote.notes', []);
-let deleted = LS.get('foldnote.deleted', {});
+let notes = KV.get('foldnote.notes', []);
+let deleted = KV.get('foldnote.deleted', {});
 let cur = null, q = '', filtered = [], openLi = null;
 const byId = id => notes.find(n => n.id === id);
-function saveLocal() { LS.set('foldnote.notes', notes); LS.set('foldnote.deleted', deleted); LS.set('foldnote.settings', settings); }
+function saveLocal() { KV.set('foldnote.notes', notes); KV.set('foldnote.deleted', deleted); LS.set('foldnote.settings', settings); }
 const saveLocalSoon = later(saveLocal, 1200);
-const flushAll = () => { saveLocal(); try { LS.set('aroundnote.history', hist); } catch (e) {} };
+const flushAll = () => { saveLocal(); try { KV.set('aroundnote.history', hist); } catch (e) {} };
 addEventListener('pagehide', flushAll);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAll(); });
 
@@ -346,6 +365,7 @@ function decorate(typing) {
   let perRow = 70, lhNow = 28;
   if (bigDoc) { const cs = getComputedStyle(doc), fs = parseFloat(cs.fontSize) || 18; lhNow = (parseFloat(cs.lineHeight) || fs * 1.6); perRow = Math.max(20, Math.floor((doc.clientWidth - 64) / (fs * 0.5))); }
   let fence = false, hideL = 0;
+  const rows = [];
   for (const d of doc.children) {
     const t = d.textContent;
     let cls = '', lvl = 0;
@@ -359,6 +379,17 @@ function decorate(typing) {
     const hidden = hideL > 0;
     if (lvl && folded.has(d)) { cls += ' folded'; if (!hidden) hideL = lvl; }
     else if (!lvl) folded.delete(d);
+    rows.push([d, cls, hidden, t]);
+  }
+  // Blank lines at the end of a folded section stay visible, so spacing between folded headings shows (as on the Mac and iPhone).
+  for (let i = rows.length - 1, trailing = true; i >= 0; i--) {
+    const r = rows[i];
+    if (!r[2]) trailing = true;
+    else if (!r[3].trim() && trailing) r[2] = false;
+    else trailing = false;
+  }
+  for (const [d, c, hidden, t] of rows) {
+    let cls = c; const lvl = levelOf(t);
     if (hidden) cls += ' hid';
     cls = cls.trim();
     if (d.className !== cls) d.className = cls;
@@ -858,8 +889,8 @@ function changed() {
    restore, before another device's change replaces it, and when it is deleted.
    Up to 40 copies per note; deleted notes stay restorable for 30 days. */
 const SNAP_EVERY = 4 * 60e3, KEEP = 40, TRASH_DAYS = 30;
-let hist = LS.get('aroundnote.history', {});
-const histSaveSoon = later(() => LS.set('aroundnote.history', hist), 600);
+let hist = KV.get('aroundnote.history', {});
+const histSaveSoon = later(() => KV.set('aroundnote.history', hist), 600);
 const lastSnapT = id => { const a = hist[id]; return a && a.length ? a[a.length - 1].t : 0; };
 function trimHist() {
   let size = 0; const all = [];
@@ -976,12 +1007,19 @@ function when(ms) {
   if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
   return d.toLocaleDateString([], d.getFullYear() === now.getFullYear() ? {month:'short', day:'numeric'} : {year:'numeric', month:'short', day:'numeric'});
 }
+/* Pinned notes first, then the chosen order (as on the Mac): date edited, title or date created. */
+function noteOrder(a, b) {
+  if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+  if (settings.sort === 'title') return (a.title || '').localeCompare(b.title || '', undefined, {numeric: true, sensitivity: 'base'});
+  if (settings.sort === 'created') return (b.created || 0) - (a.created || 0);
+  return b.modified - a.modified;
+}
 function renderList() {
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   filtered = notes.filter(n => !terms.length || terms.every(t => (n.title + '\n' + n.body).toLowerCase().includes(t)))
-                  .sort((a, b) => b.modified - a.modified);
+                  .sort(noteOrder);
   openLi = null;
-  list.innerHTML = filtered.map(n => `<li class="item${n.id === cur ? ' sel' : ''}" data-id="${esc(n.id)}"><button class="swdel" data-del tabindex="-1">Delete</button><div class="sw"><div class="t">${esc(n.title || 'Untitled')}</div><div class="s">${esc(snip(n.body)) || '&nbsp;'}</div><div class="d">${when(n.modified)}</div></div></li>`).join('')
+  list.innerHTML = filtered.map(n => `<li class="item${n.id === cur ? ' sel' : ''}" data-id="${esc(n.id)}"><button class="swdel" data-del tabindex="-1">Delete</button><div class="sw"><div class="t">${n.pinned ? '<span class="pin" aria-label="Pinned">●</span>' : ''}${esc(n.title || 'Untitled')}</div><div class="s">${esc(snip(n.body)) || '&nbsp;'}</div><div class="d">${when(settings.sort === 'created' ? (n.created || n.modified) : n.modified)}</div></div></li>`).join('')
     || `<li class="none">${q.trim() ? `No matches. Press Return to create “${esc(q.trim())}”.` : 'No notes yet. Type a title above and press Return.'}</li>`;
 }
 const renderSoon = later(renderList, 300);
@@ -1092,12 +1130,12 @@ list.addEventListener('scroll', closeSwipe, {passive: true});
 /* long-press (or right-click) menu on a note in the list */
 let menuAt = 0, press = null;
 const menu = document.createElement('div'); menu.id = 'menu'; menu.hidden = true; menu.setAttribute('role', 'menu'); document.body.appendChild(menu);
-const ITEMS = [['edit', 'Edit'], ['full', 'Full screen'], ['rename', 'Rename'], ['share', 'Share'], ['copy', 'Copy text'], ['dup', 'Duplicate'], ['hist', 'History'], ['del', 'Delete']];
+const ITEMS = [['edit', 'Edit'], ['pin', 'Pin'], ['full', 'Full screen'], ['rename', 'Rename'], ['share', 'Share'], ['copy', 'Copy text'], ['dup', 'Duplicate'], ['hist', 'History'], ['del', 'Delete']];
 function openMenu(id, x, y) {
   const n = byId(id); if (!n) return;
   menuAt = Date.now();
   menu.dataset.id = id;
-  menu.innerHTML = `<div class="mt">${esc(n.title || 'Untitled')}</div>` + ITEMS.map(([k, l]) => `<button role="menuitem" data-a="${k}"${k === 'del' ? ' class="danger"' : ''}>${l}</button>`).join('');
+  menu.innerHTML = `<div class="mt">${esc(n.title || 'Untitled')}</div>` + ITEMS.map(([k, l]) => `<button role="menuitem" data-a="${k}"${k === 'del' ? ' class="danger"' : ''}>${k === 'pin' && n.pinned ? 'Unpin' : l}</button>`).join('');
   menu.hidden = false;
   const w = menu.offsetWidth, h = menu.offsetHeight, vw = innerWidth, vh = parseFloat(getComputedStyle(html).getPropertyValue('--vh')) || innerHeight;
   menu.style.left = Math.max(8, Math.min(x - w / 2, vw - w - 8)) + 'px';
@@ -1121,6 +1159,7 @@ menu.addEventListener('click', async e => {
   const id = menu.dataset.id, n = byId(id), a = b.dataset.a;
   closeMenu(); if (!n) return;
   if (a === 'edit') { openNote(id, {edit: true}); }
+  else if (a === 'pin') { n.pinned = !n.pinned; dbx.pinsDirty = true; saveLocal(); renderList(); if (dbx.tok) dbxSoon(); }
   else if (a === 'full') { openNote(id, {edit: true}); setFocus(true); }
   else if (a === 'rename') { openNote(id); titleIn.focus(); titleIn.select(); }
   else if (a === 'share') {
@@ -1139,6 +1178,7 @@ titleIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDef
 function deleteNote(id) {
   const old = byId(id); if (old) snap(id, old.title, old.body);
   notes = notes.filter(n => n.id !== id); delete foldMem[id];
+  if (old && old.pinned) dbx.pinsDirty = true;
   deleted[id] = Date.now(); saveLocal(); queueWrite(id);
   const wasCur = cur === id;
   if (wasCur) cur = null;
@@ -1254,6 +1294,7 @@ function renderAppearance() {
   <div class="row"><button class="pill" id="dup">${t.builtin ? 'Customise a copy' : 'Duplicate'}</button>${t.builtin ? '' : '<button class="pill" id="rm">Delete theme</button>'}</div>
   ${t.builtin ? '<p class="hint">Built-in themes stay as they are. Make a copy to change colours, font and spacing.</p>' : ''}
   <h3>Layout</h3>
+  <div class="grid"><label class="w">Sort notes by <select id="gsort">${[['', 'Date Edited'], ['title', 'Title'], ['created', 'Date Created']].map(([v, l]) => `<option value="${v}"${(settings.sort || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
   <div class="grid"><label class="w">Note list <select id="glayout"><option value=""${settings.layout === 'top' ? '' : ' selected'}>Auto, based on width</option><option value="top"${settings.layout === 'top' ? ' selected' : ''}>Always on top</option></select></label></div>
   <h3>Font for all themes</h3>
   <div class="grid"><label class="w">Font <select id="gfont"><option value="">Theme's own (${esc(t.font)})</option>${Object.keys(FONTS).filter(f => f !== 'Custom').map(f => `<option${f === settings.font ? ' selected' : ''}>${f}</option>`).join('')}</select></label></div>
@@ -1286,6 +1327,7 @@ panel.addEventListener('click', e => {
 });
 panel.addEventListener('input', e => {
   const el = e.target;
+  if (el.id === 'gsort') { settings.sort = el.value; touchSettings(); renderList(); return; }
   if (el.id === 'glayout') { settings.layout = el.value; applyTheme(); touchSettings(); return; }
   if (el.id === 'gfont') { settings.font = el.value; applyTheme(); touchSettings(); return; }
   const k = el.dataset.k, t = curTheme(); if (!k || t.builtin) return;
@@ -1501,8 +1543,9 @@ async function initCloud() {
    whenever the app comes back to the front. */
 const DBX_KEY = '8cfv4kphcyaohps';
 const APP_URL = location.origin + location.pathname;
-const dbx = Object.assign({tok: null, folder: '/Aroundnote', cursor: null, map: {}, email: '', last: 0}, LS.get('aroundnote.dbx', {}));
-const dbxSave = () => LS.set('aroundnote.dbx', dbx);
+const dbx = Object.assign({tok: null, folder: '/Aroundnote', cursor: null, map: {}, email: '', last: 0, pinsRev: null, pinNames: [], pinsDirty: false}, KV.get('aroundnote.dbx', {}));
+if (dbx.tok && dbx.folderChosen === undefined) dbx.folderChosen = true;
+const dbxSave = () => KV.set('aroundnote.dbx', dbx);
 const inArtifact = () => typeof window.claude !== 'undefined';
 function localExports() {
   downloads = {save: async ({filename, data}) => {
@@ -1559,6 +1602,30 @@ async function dbxCall(host, ep, {json, arg, body, raw} = {}) {
 }
 const rpc = (ep, json) => dbxCall('api', ep, {json});
 const TEXT = /\.(txt|md|markdown|text)$/i;
+const PINS = '.aroundnote.json';
+const baseName = p => p.slice(p.lastIndexOf('/') + 1);
+/* When the note was last edited, on whichever device edited it. */
+const editDate = e => Date.parse(e.client_modified) || Date.parse(e.server_modified) || Date.now();
+const dbxDate = ms => new Date(Math.floor(ms / 1000) * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+function conflictStamp() {
+  const d = new Date(), p = x => String(x).padStart(2, '0');
+  return `${d.toLocaleString('en-US', {month: 'short'})} ${d.getDate()}, ${p(d.getHours())}.${p(d.getMinutes())}`;
+}
+/* Pins live in .aroundnote.json in the notes folder, by file name, shared with the Mac and iPhone apps. */
+function applyPins(names) {
+  dbx.pinNames = names;
+  const set = new Set(names.map(s => s.toLowerCase()));
+  for (const n of notes) { const m = dbx.map[n.id]; if (m) n.pinned = set.has(baseName(m.path).toLowerCase()); }
+}
+async function pushPins() {
+  if (!dbx.pinsDirty) return;
+  const now = notes.filter(n => n.pinned && dbx.map[n.id]).map(n => baseName(dbx.map[n.id].path));
+  const lower = new Set(now.map(s => s.toLowerCase()));
+  const keep = (dbx.pinNames || []).filter(s => lower.has(s.toLowerCase())), kept = new Set(keep.map(s => s.toLowerCase()));
+  const names = keep.concat(now.filter(s => !kept.has(s.toLowerCase())));
+  const meta = await dbxCall('content', 'files/upload', {arg: {path: dbx.folder + '/' + PINS, mode: {'.tag': 'overwrite'}, autorename: false, mute: true}, body: new Blob([JSON.stringify({pinned: names})], {type: 'application/octet-stream'})});
+  dbx.pinNames = names; dbx.pinsRev = meta.rev; dbx.pinsDirty = false;
+}
 const stemOf = name => name.replace(TEXT, '');
 const mapIdOf = noteId => dbx.map[noteId];
 const noteByDbx = (fileId, lower) => Object.keys(dbx.map).find(k => dbx.map[k].id === fileId || (lower && dbx.map[k].path.toLowerCase() === lower));
@@ -1580,6 +1647,7 @@ function showIfCurrent(n) {
 let pulled = false;
 async function pullEntries(entries, full) {
   const seen = new Set();
+  let pinsEntry = null;
   for (const e of entries) {
     if (e['.tag'] === 'folder') continue;
     if (e['.tag'] === 'deleted') {
@@ -1588,34 +1656,49 @@ async function pullEntries(entries, full) {
       if (n && n.modified === m.synced) { pulled = true; snap(n.id, n.title, n.body); notes = notes.filter(x => x.id !== nid); deleted[nid] = Date.now(); if (cur === nid) closeNote(); }
       continue;
     }
-    if (!TEXT.test(e.name) || e.name.startsWith('.')) continue;
     if (e.path_lower.slice(0, e.path_lower.lastIndexOf('/')) !== dbx.folder.toLowerCase()) continue;
+    if (e.name.toLowerCase() === PINS) { pinsEntry = e; continue; }
+    if (!TEXT.test(e.name) || e.name.startsWith('.')) continue;
     seen.add(e.id);
     let nid = noteByDbx(e.id, e.path_lower);
     const m = nid && dbx.map[nid];
-    if (m && m.rev === e.rev) { m.path = e.path_display; m.id = e.id; renameFromFile(nid, e.name); continue; }
-    const body = (await dbxCall('content', 'files/download', {arg: {path: e.id}, raw: true})).replace(/\r\n?/g, '\n');
-    const when = Date.parse(e.server_modified) || Date.now();
+    if (m && m.rev === e.rev && byId(nid)) {
+      m.path = e.path_display; m.id = e.id;
+      // Same file as last time: just make sure the note has the edit date Dropbox has (as the Mac and iPhone apps do).
+      const n0 = byId(nid), cm = editDate(e);
+      if (n0.modified === m.synced && Math.abs(n0.modified - cm) > 1500) { n0.modified = cm; m.synced = cm; if (n0.created > cm) n0.created = cm; pulled = true; }
+      renameFromFile(nid, e.name); continue;
+    }
+    const raw = await dbxCall('content', 'files/download', {arg: {path: e.id}, raw: true});
+    const crlf = /\r\n/.test(raw), body = raw.replace(/\r\n?/g, '\n');
+    const when = editDate(e);
     if (!nid) {
       const twin = notes.find(n => !dbx.map[n.id] && safeName(n.title) === stemOf(e.name) && n.body === body);
-      if (twin) { dbx.map[twin.id] = {id: e.id, path: e.path_display, rev: e.rev, synced: twin.modified}; continue; }
-      const n = {id: uid(), title: stemOf(e.name), ext: /\.(md|markdown)$/i.test(e.name) ? 'md' : 'txt', body, created: Date.parse(e.client_modified) || when, modified: when};
-      notes.push(n); pulled = true; dbx.map[n.id] = {id: e.id, path: e.path_display, rev: e.rev, synced: n.modified};
+      if (twin) { twin.modified = when; dbx.map[twin.id] = {id: e.id, path: e.path_display, rev: e.rev, synced: twin.modified, crlf}; pulled = true; continue; }
+      const n = {id: uid(), title: stemOf(e.name), ext: /\.(md|markdown)$/i.test(e.name) ? 'md' : 'txt', body, created: when, modified: when};
+      notes.push(n); pulled = true; dbx.map[n.id] = {id: e.id, path: e.path_display, rev: e.rev, synced: n.modified, crlf};
       continue;
     }
     const n = byId(nid);
     if (!n) { delete dbx.map[nid]; continue; }
-    if (n.body !== body) {
-      if (n.modified !== m.synced) {
-        const copy = Object.assign({}, n, {id: uid(), title: n.title + ' (conflict)', modified: Date.now()});
-        notes.push(copy);
-        setStatus(null, `“${n.title}” changed in two places — kept both`);
-      } else snap(n.id, n.title, n.body);
-      n.body = body; n.modified = Math.max(when, n.modified + 1); pulled = true;
+    if (n.body !== body && n.modified !== m.synced) {
+      // Changed here and in Dropbox: keep this device's text, and save Dropbox's as a copy, as the Mac and iPhone apps do.
+      notes.push({id: uid(), title: `${n.title} (from Dropbox ${conflictStamp()})`, ext: n.ext, body, created: when, modified: when});
+      setStatus(null, `“${n.title}” changed in two places — kept both`);
+      Object.assign(m, {id: e.id, path: e.path_display, rev: e.rev, crlf}); pulled = true;
+      renameFromFile(nid, e.name);
+      continue;
     }
-    Object.assign(m, {id: e.id, path: e.path_display, rev: e.rev, synced: n.modified});
+    if (n.body !== body) { snap(n.id, n.title, n.body); n.body = body; n.modified = when; pulled = true; }
+    else if (n.modified === m.synced && Math.abs(n.modified - when) > 1500) { n.modified = when; pulled = true; }
+    Object.assign(m, {id: e.id, path: e.path_display, rev: e.rev, synced: n.modified, crlf});
     renameFromFile(nid, e.name);
     showIfCurrent(n);
+  }
+  if (pinsEntry && pinsEntry.rev !== dbx.pinsRev) {
+    let names = [];
+    try { const j = JSON.parse(await dbxCall('content', 'files/download', {arg: {path: pinsEntry.id}, raw: true})); if (Array.isArray(j.pinned)) names = j.pinned.map(String); } catch (e) { if (e && (e.offline || e.auth)) throw e; }
+    applyPins(names); dbx.pinsRev = pinsEntry.rev; dbx.pinsDirty = false; pulled = true;
   }
   if (full) for (const k of Object.keys(dbx.map)) if (!seen.has(dbx.map[k].id)) {
     const n = byId(k), m = dbx.map[k]; delete dbx.map[k];
@@ -1648,14 +1731,16 @@ async function pull() {
 async function pushNote(n) {
   const started = n.modified, m = dbx.map[n.id], want = wantPath(n);
   if (m && m.path.toLowerCase() !== want.toLowerCase()) {
-    try { const r = await rpc('files/move_v2', {from_path: m.path, to_path: want, autorename: false}); m.path = r.metadata.path_display; m.rev = r.metadata.rev; }
+    try { const r = await rpc('files/move_v2', {from_path: m.path, to_path: want, autorename: false}); m.path = r.metadata.path_display; m.rev = r.metadata.rev; if (n.pinned) dbx.pinsDirty = true; }
     catch (e) { if (e.status !== 409) throw e; }
   }
   const mode = m ? {'.tag': 'update', update: m.rev} : {'.tag': 'add'};
   let meta;
-  try { meta = await dbxCall('content', 'files/upload', {arg: {path: m ? m.path : want, mode, autorename: false, mute: true, strict_conflict: false}, body: new Blob([n.body], {type: 'application/octet-stream'})}); }
+  const crlf = !!(m && m.crlf), text = crlf ? n.body.replace(/\n/g, '\r\n') : n.body;
+  try { meta = await dbxCall('content', 'files/upload', {arg: {path: m ? m.path : want, mode, autorename: false, mute: true, strict_conflict: false, client_modified: dbxDate(n.modified)}, body: new Blob([text], {type: 'application/octet-stream'})}); }
   catch (e) { if (e.status === 409) { dbx.cursor = null; again = true; return; } throw e; }
-  dbx.map[n.id] = {id: meta.id, path: meta.path_display, rev: meta.rev, synced: started};
+  dbx.map[n.id] = {id: meta.id, path: meta.path_display, rev: meta.rev, synced: started, crlf};
+  if (n.pinned && !m) dbx.pinsDirty = true;
 }
 let running = false, again = false;
 function describeErr(e) {
@@ -1667,18 +1752,22 @@ function describeErr(e) {
   return 'Dropbox error ' + (e.status || '') + ' ' + (e.summary || '');
 }
 async function dbxSync() {
-  if (!dbx.tok || !DBX_KEY) return;
+  if (!dbx.tok || !DBX_KEY || !dbx.folderChosen) return;
   if (running) { again = true; return; }
   running = true; setStatus('dbxsync');
   try {
     await pull();
     for (const n of notes.slice()) { const m = dbx.map[n.id]; if (!m || n.modified !== m.synced) await pushNote(n); }
     for (const k of Object.keys(dbx.map)) if (!byId(k)) {
-      try { await rpc('files/delete_v2', {path: dbx.map[k].path}); } catch (e) { if (e.status !== 409) throw e; }
+      // Only delete in Dropbox what was deleted here. A note that's simply missing on this device
+      // (storage cleared, say) is downloaded again instead.
+      if (deleted[k]) { try { await rpc('files/delete_v2', {path: dbx.map[k].path}); } catch (e) { if (e.status !== 409) throw e; } }
+      else dbx.cursor = null;
       delete dbx.map[k];
     }
+    await pushPins();
     dbx.last = Date.now(); setStatus('dbx');
-    dbx.err = '';
+    dbx.err = ''; setTimeout(dbxWatch, 0);
   } catch (e) {
     dbx.err = describeErr(e);
     setStatus(e && e.offline ? 'dbxoff' : 'dbxerr');
@@ -1688,41 +1777,110 @@ async function dbxSync() {
     if (again) { again = false; setTimeout(dbxSync, 300); }
   }
 }
-const dbxSoon = later(dbxSync, 4000);
+const dbxSoon = later(dbxSync, 2000);
+/* Hear about changes from other devices straight away: Dropbox holds this request open until something changes. */
+let watching = false;
+async function dbxWatch() {
+  if (watching || !dbx.tok || !dbx.cursor || !dbx.folderChosen) return;
+  watching = true;
+  try {
+    while (dbx.tok && dbx.cursor && document.visibilityState === 'visible') {
+      let j;
+      try {
+        const r = await fetch('https://notify.dropboxapi.com/2/files/list_folder/longpoll', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({cursor: dbx.cursor, timeout: 90})});
+        if (!r.ok) break;
+        j = await r.json();
+      } catch (e) { await new Promise(res => setTimeout(res, 20000)); continue; }
+      if (j.changes) await dbxSync();
+      if (j.backoff) await new Promise(res => setTimeout(res, j.backoff * 1000));
+    }
+  } finally { watching = false; }
+}
 function dbxDialog(msg) {
   const on = !!dbx.tok;
   openDlg(`<h2>Dropbox<button class="btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></h2>
   ${on ? `<p>Syncing your notes as plain text files in <b>${esc(dbx.folder)}</b>${dbx.email ? ` for ${esc(dbx.email)}` : ''}.</p>
     <p class="hint">${dbx.last ? 'Last synced ' + esc(vDate(dbx.last)) + '.' : 'Not synced yet.'} Notes also stay on this device, so you can keep writing offline.</p>
     ${dbx.err ? `<p class="hint" style="color:var(--accent)">${esc(dbx.err)}</p>` : ''}
-    <div class="row"><button class="pill go" id="dbxnow">Sync now</button><button class="pill" id="dbxoff">Disconnect</button></div>`
+    <div class="row"><button class="pill go" id="dbxnow">Sync now</button><button class="pill" id="dbxpick">Change folder</button><button class="pill" id="dbxoff">Disconnect</button></div>`
   : `<p>Keep your notes as plain text files in your Dropbox, synced between your devices.</p>
-    <div class="grid"><label class="w">Folder <input type="text" id="dbxfolder" value="${esc(dbx.folder)}" autocapitalize="off" spellcheck="false"></label></div>
-    <p class="hint">Use a new folder, or one that already holds .txt or .md notes; Aroundnote will bring them in. Notes on this device are added to the folder too.</p>
+    <p class="hint">After connecting, choose the folder for your notes. Use the same one as on your Mac and iPhone.</p>
     <div class="row"><button class="pill go" id="dbxgo">Connect Dropbox</button></div>
     <p class="hint">If connecting doesn't come back here, <a href="#" id="dbxcode">use a code instead</a>.</p>
     <div id="codebox" hidden><div class="grid"><label class="w">Code <input type="text" id="dbxpaste" placeholder="Paste the code from Dropbox" autocapitalize="off" spellcheck="false"></label></div><div class="row"><button class="pill go" id="dbxuse">Connect</button></div></div>`}
   ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}
-  <p class="hint">App version 15</p>`);
+  <p class="hint">App version 16</p>`);
 }
 function cleanFolder(v) { v = '/' + String(v || '').trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); return v === '/' ? '/Aroundnote' : v; }
 async function afterConnect() {
   try { const a = await rpc('users/get_current_account', null); dbx.email = a.email || ''; } catch (e) {}
-  dbxSave(); setStatus(null, 'Dropbox connected'); await dbxSync();
+  dbx.folderChosen = false; dbx.pinsRev = null;
+  // The untouched welcome note stays on this device rather than going into your Dropbox.
+  notes = notes.filter(n => !(n.body === WELCOME && !dbx.map[n.id]));
+  dbxSave(); saveLocal(); renderList(); setStatus(null, 'Dropbox connected');
+  folderPicker('/');
+}
+const parentOf = p => { const i = p.lastIndexOf('/'); return i <= 0 ? '/' : p.slice(0, i); };
+let pickerAt = '/';
+async function folderPicker(path, msg) {
+  pickerAt = path || '/';
+  const head = `<h2>Notes folder<button class="btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></h2>`;
+  openDlg(head + `<p class="hint">Looking in ${esc(pickerAt === '/' ? 'Dropbox' : pickerAt)}…</p>`);
+  let dirs = [];
+  try {
+    let r = await rpc('files/list_folder', {path: pickerAt === '/' ? '' : pickerAt, recursive: false});
+    const all = [...r.entries];
+    while (r.has_more) { r = await rpc('files/list_folder/continue', {cursor: r.cursor}); all.push(...r.entries); }
+    dirs = all.filter(x => x['.tag'] === 'folder').map(x => x.path_display).sort((a, b) => a.localeCompare(b, undefined, {sensitivity: 'base'}));
+  } catch (err) { msg = describeErr(err); }
+  if (pickerAt !== path && path) return;
+  const here = pickerAt === '/' ? 'Dropbox' : baseName(pickerAt);
+  openDlg(head + `<p>Choose the folder that holds your notes${dbx.folderChosen ? '' : ' (the same one as on your Mac and iPhone)'}.</p>
+    <p class="hint"><b>${esc(here)}</b>${pickerAt === '/' ? '' : ` · ${esc(pickerAt)}`}</p>
+    <div class="fplist">${pickerAt !== '/' ? '<button class="fprow" id="fpup">‹ Up</button>' : ''}${dirs.map(d => `<button class="fprow" data-dir="${esc(d)}">${esc(baseName(d))}</button>`).join('') || (pickerAt === '/' ? '' : '<p class="hint">No folders inside.</p>')}</div>
+    <div class="row">${pickerAt !== '/' ? `<button class="pill go" id="fpuse">Use ${esc(here)}</button>` : ''}</div>
+    <div class="grid"><label class="w">New folder here <input type="text" id="fpname" value="${pickerAt === '/' && !dirs.some(d => d.toLowerCase() === '/aroundnote') ? 'Aroundnote' : ''}" autocapitalize="off" spellcheck="false"></label></div>
+    <div class="row"><button class="pill" id="fpnew">Make it and use it</button></div>
+    ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}`);
+}
+async function useFolder(path, switching) {
+  path = cleanFolder(path);
+  if (dbx.folderChosen && path.toLowerCase() === dbx.folder.toLowerCase()) { closeDlg(); return; }
+  if (dbx.folderChosen && !switching) {
+    ask('Switch folders?', `Notes on this device will be replaced by the notes in ${path}. Nothing in your Dropbox is changed.`, 'Switch', () => {
+      for (const n of notes) snap(n.id, n.title, n.body);
+      notes = []; deleted = {}; cur = null; closeNote();
+      useFolder(path, true);
+    });
+    return;
+  }
+  Object.assign(dbx, {folder: path, folderChosen: true, cursor: null, map: {}, pinsRev: null, pinNames: [], pinsDirty: false});
+  dbxSave(); saveLocal(); renderList(); closeDlg(); await dbxSync(); if (!cur && filtered[0]) openNote(filtered[0].id);
 }
 $('#dbxbtn').addEventListener('click', () => dbxDialog());
 statusEl.addEventListener('click', () => { if (dbx.tok) dbxDialog(); });
 $('#panel').addEventListener('click', async e => {
   const id = e.target.id;
-  if (id === 'dbxgo') { dbx.folder = cleanFolder($('#dbxfolder').value); dbxSave(); location.href = await dbxAuthURL(true); }
+  if (id === 'dbxgo') { location.href = await dbxAuthURL(true); }
+  else if (id === 'dbxpick') { folderPicker(parentOf(dbx.folder)); }
+  else if (e.target.closest('[data-dir]')) { folderPicker(e.target.closest('[data-dir]').dataset.dir); }
+  else if (id === 'fpup') { folderPicker(parentOf(pickerAt)); }
+  else if (id === 'fpuse') { useFolder(pickerAt); }
+  else if (id === 'fpnew') {
+    const name = ($('#fpname').value || '').trim().replace(/[\\/]/g, '');
+    if (!name) return;
+    const path = (pickerAt === '/' ? '' : pickerAt) + '/' + name;
+    try { await rpc('files/create_folder_v2', {path, autorename: false}); } catch (err) { if (!(err.status === 409 && /conflict/.test(err.summary || ''))) { folderPicker(pickerAt, describeErr(err)); return; } }
+    useFolder(path);
+  }
   else if (id === 'dbxcode') {
-    e.preventDefault(); dbx.folder = cleanFolder($('#dbxfolder').value); dbxSave();
+    e.preventDefault();
     $('#codebox').hidden = false; const url = await dbxAuthURL(false);
     const w = window.open(url, '_blank'); if (!w) location.href = url;
   }
   else if (id === 'dbxuse') { try { await dbxExchange($('#dbxpaste').value); closeDlg(); await afterConnect(); } catch (err) { dbxDialog(err.message || 'That code did not work'); $('#codebox') && ($('#codebox').hidden = false); } }
   else if (id === 'dbxnow') { dbx.cursor = null; await dbxSync(); dbxDialog(); }
-  else if (id === 'dbxoff') { dbx.tok = null; dbx.cursor = null; dbx.map = {}; dbx.email = ''; dbxSave(); closeDlg(); setStatus('local'); }
+  else if (id === 'dbxoff') { dbx.tok = null; dbx.cursor = null; dbx.map = {}; dbx.email = ''; dbx.pinsRev = null; dbx.folderChosen = false; dbxSave(); closeDlg(); setStatus('local'); }
 });
 async function dbxInit() {
   if (!DBX_KEY || inArtifact()) return;
@@ -1733,7 +1891,7 @@ async function dbxInit() {
     try { await dbxExchange(qs.get('code')); await afterConnect(); } catch (err) { dbxDialog(err.message); }
   } else if (qs.get('error')) { history.replaceState(null, '', APP_URL); dbxDialog('Dropbox connection was cancelled.'); }
   if (dbx.tok) { setStatus('dbx'); dbxSync(); }
-  setInterval(() => { if (dbx.tok && document.visibilityState === 'visible') dbxSync(); }, 30000);
+  setInterval(() => { if (dbx.tok && document.visibilityState === 'visible') dbxSync(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (dbx.tok && document.visibilityState === 'visible') dbxSync(); });
   addEventListener('online', () => { if (dbx.tok) dbxSync(); });
 }
@@ -1773,7 +1931,28 @@ initCloud();
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude\.(ai|site)|claudeusercontent/.test(location.hostname)) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-}
+};
+</script>
+<script>
+/* Notes live in IndexedDB (localStorage is too small for a big library). Load them, then start. */
+(function () {
+  let started = false;
+  const start = d => { if (!started) { started = true; window.__aroundnoteMain(d); } };
+  const keys = ['foldnote.notes', 'foldnote.deleted', 'aroundnote.history', 'aroundnote.dbx'];
+  let req;
+  try { req = indexedDB.open('aroundnote', 1); } catch (e) { start(null); return; }
+  req.onupgradeneeded = () => req.result.createObjectStore('kv');
+  req.onerror = req.onblocked = () => start(null);
+  req.onsuccess = () => {
+    const db = req.result, out = {db};
+    try {
+      const tx = db.transaction('kv', 'readonly'), st = tx.objectStore('kv');
+      for (const k of keys) { const g = st.get(k); g.onsuccess = () => { if (g.result !== undefined) out[k] = g.result; }; }
+      tx.oncomplete = () => start(out); tx.onerror = tx.onabort = () => start(null);
+    } catch (e) { start(null); }
+  };
+  setTimeout(() => start(null), 8000);
+})();
 </script>
 </body>
 </html>
