@@ -42,12 +42,16 @@ button,input,select{font:inherit;color:inherit}
 #q:focus{outline:none;border-color:var(--muted)}
 #q::placeholder{color:var(--muted)}
 #list{flex:1;overflow:auto;margin:0;padding:0 6px 8px;list-style:none;overscroll-behavior:contain}
-.item{position:relative;overflow:hidden;border-radius:8px;touch-action:pan-y;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.item{content-visibility:auto;contain-intrinsic-size:auto 78px;position:relative;overflow:hidden;border-radius:8px;touch-action:pan-y;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .item .sw{position:relative;z-index:1;padding:9px 12px;background:var(--side);transition:transform .22s ease}
 .item+.item{margin-top:1px}
 .item.sel .sw,.item.pressed .sw{background:var(--sel)}
 .swdel{position:absolute;top:0;right:0;bottom:0;width:100%;border:0;background:#dc322f;color:#fff;font:600 15px var(--font);text-align:right;padding:0 22px;cursor:pointer;visibility:hidden}
 .item.swiping .swdel{visibility:visible}
+.swpin{position:absolute;inset:0;background:var(--accent);color:var(--bg);font:600 15px var(--font);display:flex;align-items:center;padding:0 22px;visibility:hidden}
+.item.pinning .swpin{visibility:visible}.item.pinning .swdel{visibility:hidden}
+.item .more{display:none;position:absolute;z-index:2;top:6px;right:6px;width:28px;height:24px;border:0;border-radius:6px;background:var(--bg);color:var(--muted);font:600 15px/1 var(--font);cursor:pointer;opacity:.9}
+@media (hover:hover) and (pointer:fine){.item:hover .more{display:block}.item .more:hover{color:var(--ink)}}
 .item .pin{color:var(--accent);font-size:9px;vertical-align:2px;margin-right:6px}
 .item .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
 .item .s{color:var(--muted);font-size:13px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px}
@@ -108,7 +112,9 @@ button,input,select{font:inherit;color:inherit}
 #doc .h1{font-size:1.5em;line-height:1.3;padding-top:.3em}
 #doc .h2{font-size:1.28em;line-height:1.35;padding-top:.2em}
 #doc .h3{font-size:1.1em}
-#doc .h::before{content:"\25BE";position:absolute;left:-36px;width:30px;text-align:center;font-size:24px;line-height:inherit;color:var(--muted);opacity:.6;cursor:pointer;-webkit-user-select:none;user-select:none}
+#doc .hm{color:var(--muted);cursor:pointer}
+#doc .folded .hm{color:var(--accent)}
+#doc .h::before{display:none;content:"\25BE";position:absolute;left:-36px;width:30px;text-align:center;font-size:24px;line-height:inherit;color:var(--muted);opacity:.6;cursor:pointer;-webkit-user-select:none;user-select:none}
 #doc .h:hover::before{opacity:1}
 #doc .folded::before{content:"\25B8";color:var(--accent);opacity:1}
 #doc .folded::after{content:"\2026";margin-left:.45em;padding:0 .5em;border-radius:6px;background:var(--sel);color:var(--accent);font-size:.75em;vertical-align:.12em}
@@ -169,6 +175,7 @@ body.focus #fs{display:none}
   <div id="bar">
     <input id="title" aria-label="Note title" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="next">
     <button class="btn" id="expone" title="Export this note" hidden><svg viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 20h14"/></svg></button>
+    <button class="btn" id="findbtn" title="Find in note (⌘F)" aria-label="Find in note"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg></button>
     <button class="btn" id="hist" title="Version history" aria-label="Version history"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></button>
     <button class="btn" id="del" title="Delete note" aria-label="Delete note"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2m-7 0 1 12h8l1-12"/></svg></button>
     <button class="btn" id="fs" title="Full-screen writing (⇧⌘F)" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -197,6 +204,17 @@ body.focus #fs{display:none}
 .grid input[type=range]{flex:1;accent-color:var(--accent)}
 .grid output{width:52px;text-align:right;color:var(--muted);font-size:13px;white-space:nowrap}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+#findbar{position:fixed;z-index:25;top:10px;right:14px;display:flex;align-items:center;gap:2px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:4px 4px 4px 8px;box-shadow:0 8px 28px rgba(0,0,0,.16)}
+#findbar[hidden]{display:none}
+#findbar input{width:min(46vw,220px);border:0;background:none;color:var(--ink);font:15px var(--font);outline:none;padding:6px 2px}
+#fcount{color:var(--muted);font-size:12px;min-width:48px;text-align:right;padding-right:4px;white-space:nowrap}
+#findbar .btn{min-width:30px;min-height:30px;font-size:17px;color:var(--muted)}
+::highlight(find){background:color-mix(in srgb,var(--accent) 22%,transparent)}
+::highlight(find-now){background:var(--accent);color:var(--bg)}
+#fmtbar{display:none;position:fixed;z-index:24;left:0;right:0;top:calc(var(--vh,100vh) - 44px);height:44px;background:var(--side);border-top:1px solid var(--line);overflow-x:auto;white-space:nowrap;-webkit-overflow-scrolling:touch}
+#fmtbar button{height:44px;min-width:44px;border:0;background:none;color:var(--ink);font:500 17px var(--font);padding:0 10px}
+body.kb.fmt #fmtbar{display:block}
+body.kb.fmt #ed{padding-bottom:44px}
 .fplist{display:flex;flex-direction:column;max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px;margin:8px 0}
 .fprow{text-align:left;padding:11px 14px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;cursor:pointer}
 .fprow:last-child{border-bottom:0}
@@ -218,6 +236,11 @@ window.__aroundnoteMain = (STORE) => {
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const later = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+/* While you scroll, housekeeping (saving, syncing, redrawing the list) waits, so scrolling stays smooth. */
+let scrollingUntil = 0;
+addEventListener('scroll', () => { scrollingUntil = Date.now() + 450; }, {capture: true, passive: true});
+addEventListener('touchmove', () => { scrollingUntil = Date.now() + 450; }, {capture: true, passive: true});
+const afterScroll = fn => { const wait = scrollingUntil - Date.now(); if (wait > 0) setTimeout(() => afterScroll(fn), wait + 50); else fn(); };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const isPhone = () => matchMedia('(max-width:700px)').matches;
 const LS = {
@@ -277,6 +300,7 @@ function fontStack(t) {
 function lum(hex) { const n = parseInt(String(hex).slice(1), 16); if (isNaN(n)) return 1; return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; }
 function applyTheme() {
   document.body.classList.toggle('ltop', settings.layout === 'top');
+  document.body.classList.toggle('fmt', settings.fmtBar !== false);
   const t = curTheme(), r = html.style;
   for (const [k] of COLORS) r.setProperty('--' + k, t[k] || (k === 'list' ? t.link : t.ink));
   r.setProperty('--font', fontStack(settings.font ? {font: settings.font, customFont: settings.customFont || ''} : t));
@@ -294,7 +318,7 @@ let deleted = KV.get('foldnote.deleted', {});
 let cur = null, q = '', filtered = [], openLi = null;
 const byId = id => notes.find(n => n.id === id);
 function saveLocal() { KV.set('foldnote.notes', notes); KV.set('foldnote.deleted', deleted); LS.set('foldnote.settings', settings); }
-const saveLocalSoon = later(saveLocal, 1200);
+const saveLocalSoon = later(() => afterScroll(saveLocal), 1200);
 const flushAll = () => { saveLocal(); try { KV.set('aroundnote.history', hist); } catch (e) {} };
 addEventListener('pagehide', flushAll);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAll(); });
@@ -346,7 +370,9 @@ function renderLine(d) {
   if (d === active) return;
   const t = d.textContent;
   if (shown.get(d) === t) return;
-  const h = d.classList.contains('code') || !t || t.length > 3000 ? null : inlineHTML(t);
+  const lv = levelOf(t);
+  // A heading's # marks are what you tap to fold; they turn the accent colour when folded (as on the Mac and iPhone).
+  const h = d.classList.contains('code') || !t || t.length > 3000 ? null : lv ? `<span class="hm">${'#'.repeat(lv)}</span>` + (inlineHTML(t.slice(lv)) ?? esc(t.slice(lv))) : inlineHTML(t);
   if (h === null) { if (hasSpans(d)) { if (t) d.textContent = t; else d.innerHTML = '<br>'; } }
   else if (d.innerHTML !== h) d.innerHTML = h;
   shown.set(d, t);
@@ -546,8 +572,7 @@ function restoreFolds(id) {
 }
 function hashHit(d, x, y) {
   const lvl = levelOf(d.textContent); if (!lvl) return false;
-  const tn = [...d.childNodes].find(c => c.nodeType === 3); if (!tn) return false;
-  const r = document.createRange(); r.setStart(tn, 0); r.setEnd(tn, Math.min(lvl, tn.length));
+  const r = rangeIn(d, 0, lvl);
   const b = r.getBoundingClientRect();
   return x >= b.left - 42 && x <= b.right + 4 && y >= b.top - 6 && y <= b.bottom + 6;
 }
@@ -854,6 +879,93 @@ doc.addEventListener('keydown', e => {
 document.addEventListener('selectionchange', () => { if (document.activeElement === doc) { revealCaret(); syncActive(); } });
 doc.addEventListener('focus', () => { if (isPhone()) document.body.classList.add('kb'); });
 doc.addEventListener('blur', () => { document.body.classList.remove('kb'); syncActive(); });
+/* ---------- find in note (⌘F; ⌘G and ⇧⌘G for next and previous) ---------- */
+const findBar = document.createElement('div'); findBar.id = 'findbar'; findBar.hidden = true;
+findBar.innerHTML = '<input id="fq" type="text" placeholder="Find in note" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><span id="fcount"></span><button class="btn" id="fprev" title="Previous (⇧⌘G)" aria-label="Previous match">‹</button><button class="btn" id="fnext" title="Next (⌘G)" aria-label="Next match">›</button><button class="btn" id="fclose" title="Done (Esc)" aria-label="Close find">✕</button>';
+document.body.appendChild(findBar);
+const fq = findBar.querySelector('#fq'), fcount = findBar.querySelector('#fcount');
+const HL = (typeof Highlight !== 'undefined' && window.CSS && CSS.highlights) ? CSS.highlights : null;
+let fHits = [], fAt = -1;
+function unfoldTo(d) {
+  for (let p = d.previousElementSibling; p; p = p.previousElementSibling) if (folded.has(p) && sectionOf(p).includes(d)) folded.delete(p);
+  decorate(); rememberFolds();
+}
+function findRun(keep) {
+  const t = fq.value.toLowerCase(); fHits = [];
+  if (t) lines().forEach((d, i) => { const x = d.textContent.toLowerCase(); for (let p = x.indexOf(t); p >= 0; p = x.indexOf(t, p + t.length)) fHits.push([i, p, p + t.length]); });
+  fAt = !fHits.length ? -1 : keep ? Math.max(0, Math.min(fAt, fHits.length - 1)) : 0;
+  findShow(!keep);
+}
+function findShow(scroll) {
+  fcount.textContent = fq.value ? (fHits.length ? `${fAt + 1} of ${fHits.length}` : 'None') : '';
+  const L = lines(), h = fHits[fAt];
+  if (h && L[h[0]] && L[h[0]].classList.contains('hid')) unfoldTo(L[h[0]]);
+  if (HL) {
+    const all = new Highlight(), now = new Highlight();
+    fHits.forEach(([i, a, b], k) => { const d = L[i]; if (d && !d.classList.contains('hid')) (k === fAt ? now : all).add(rangeIn(d, a, b)); });
+    HL.set('find', all); HL.set('find-now', now);
+  }
+  if (h && scroll !== false && L[h[0]]) L[h[0]].scrollIntoView({block: 'center'});
+}
+const findRefresh = later(() => findRun(true), 250);
+function findStep(dir) { if (!fHits.length) return; fAt = (fAt + dir + fHits.length) % fHits.length; findShow(true); }
+function openFind() {
+  if (!cur) return;
+  const sel = getSelection().toString();
+  if (sel && sel.length < 80 && !sel.includes('\n')) fq.value = sel;
+  findBar.hidden = false; B.classList.add('finding'); fq.focus(); fq.select(); findRun();
+}
+function closeFind(toText) {
+  if (findBar.hidden) return;
+  findBar.hidden = true; B.classList.remove('finding');
+  if (HL) { HL.delete('find'); HL.delete('find-now'); }
+  const h = fHits[fAt], d = h && lines()[h[0]];
+  if (toText && d) { doc.focus({preventScroll: true}); const g = getSelection(); g.removeAllRanges(); g.addRange(rangeIn(d, h[1], h[2])); }
+}
+fq.addEventListener('input', () => findRun());
+fq.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFind(true); }
+});
+findBar.addEventListener('click', e => {
+  if (e.target.closest('#fnext')) findStep(1);
+  else if (e.target.closest('#fprev')) findStep(-1);
+  else if (e.target.closest('#fclose')) closeFind(true);
+});
+document.addEventListener('keydown', e => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'f' && !e.shiftKey && cur) { e.preventDefault(); e.stopPropagation(); openFind(); }
+  else if (k === 'g' && !findBar.hidden) { e.preventDefault(); e.stopPropagation(); findStep(e.shiftKey ? -1 : 1); }
+}, true);
+
+/* ---------- formatting bar above the iPhone keyboard (optional in Themes › Layout) ---------- */
+const fmtBar = document.createElement('div'); fmtBar.id = 'fmtbar';
+const FMT = [['b', '<b>B</b>', 'Bold'], ['i', '<i>I</i>', 'Italic'], ['code', '&lt;/&gt;', 'Code'], ['h', '#', 'Heading'], ['li', '•', 'List'], ['out', '⇤', 'Outdent'], ['in', '⇥', 'Indent'], ['fold', '▾', 'Fold section'], ['find', '⌕', 'Find in note'], ['done', '⌄', 'Hide keyboard']];
+fmtBar.innerHTML = FMT.map(([k, l, t]) => `<button data-f="${k}" aria-label="${t}" title="${t}">${l}</button>`).join('');
+document.body.appendChild(fmtBar);
+function wrapSel(w) { const t = getSelection().toString(); document.execCommand('insertText', false, w + t + w); if (!t) { const c = caretPos(); if (c) setCaret(c.line, c.col - w.length); } }
+function setPrefix(fn) {
+  const d = caretLine(), c = caretPos(); if (!d || !c) return;
+  const t = d.textContent, m = /^(#{1,6} |\s*(?:[-*+]|\d+[.)]) )?/.exec(t)[0] || '', next = fn(m, t);
+  if (next === m) return;
+  replaceAt(d, 0, m.length, next); decorate(); setCaret(lines().indexOf(d), Math.max(next.length, c.col - m.length + next.length)); changed();
+}
+fmtBar.addEventListener('pointerdown', e => e.preventDefault());
+fmtBar.addEventListener('click', e => {
+  const b = e.target.closest('[data-f]'); if (!b) return;
+  const f = b.dataset.f;
+  if (f === 'b') wrapSel('**');
+  else if (f === 'i') wrapSel('*');
+  else if (f === 'code') wrapSel('`');
+  else if (f === 'h') setPrefix(m => { const l = levelOf(m); return l ? (l < 3 ? '#'.repeat(l + 1) + ' ' : '') : '# '; });
+  else if (f === 'li') setPrefix(m => /^\s*[-*+] $/.test(m) ? '' : '- ');
+  else if (f === 'out' || f === 'in') { indent(f === 'out'); changed(); }
+  else if (f === 'fold') { const h = headingFor(caretLine()); if (h) toggleFold(h, true); }
+  else if (f === 'find') openFind();
+  else if (f === 'done') doc.blur();
+});
+
 /* bottom toolbar: hides while typing and when scrolling down, returns when scrolling up */
 const B = document.body;
 document.addEventListener('focusin', e => { if (isPhone() && e.target.matches && e.target.matches('#q,#title,#doc,.panel input')) B.classList.add('typing'); });
@@ -877,6 +989,7 @@ $('#ed').addEventListener('touchmove', e => {
 $('#ed').addEventListener('touchend', () => { drag = null; }, {passive: true});
 
 function changed() {
+  if (typeof findBar !== 'undefined' && !findBar.hidden) findRefresh();
   const n = byId(cur); if (!n) return;
   const t = getText(); if (t === n.body) return;
   if (n.body.trim().length > 10 && Date.now() - lastSnapT(n.id) > SNAP_EVERY) snap(n.id, n.title, n.body);
@@ -967,6 +1080,7 @@ function previewVersion(v, label, action) {
   $('#panel').querySelector('.pv').textContent = v.body;
 }
 $('#hist').addEventListener('click', () => { histTab = 'note'; renderHistory(); });
+$('#findbtn').addEventListener('click', () => { if (findBar.hidden) openFind(); else closeFind(false); });
 $('#panel').addEventListener('click', e => {
   const tab = e.target.closest('[data-tab]');
   if (tab) { histTab = tab.dataset.tab; renderHistory(); return; }
@@ -1014,15 +1128,35 @@ function noteOrder(a, b) {
   if (settings.sort === 'created') return (b.created || 0) - (a.created || 0);
   return b.modified - a.modified;
 }
+/* Per-note cache of what the list needs (lower-cased text to search, the row's markup), so searching a big library stays quick. */
+const rowCache = new Map();
+function rowFor(n) {
+  const date = settings.sort === 'created' ? (n.created || n.modified) : n.modified;
+  let c = rowCache.get(n.id);
+  if (!c || c.body !== n.body || c.title !== n.title) c = {body: n.body, title: n.title, lc: (n.title + '\n' + n.body).toLowerCase(), snip: esc(snip(n.body)) || '&nbsp;'};
+  if (c.date !== date || c.pinned !== !!n.pinned || c.html === undefined) {
+    c.date = date; c.pinned = !!n.pinned;
+    c.html = `" data-id="${esc(n.id)}"><button class="swdel" data-del tabindex="-1">Delete</button><span class="swpin">${n.pinned ? 'Unpin' : 'Pin'}</span><button class="more" data-more tabindex="-1" aria-label="More" title="More">⋯</button><div class="sw"><div class="t">${n.pinned ? '<span class="pin" aria-label="Pinned">●</span>' : ''}${esc(n.title || 'Untitled')}</div><div class="s">${c.snip}</div><div class="d">${when(date)}</div></div></li>`;
+  }
+  rowCache.set(n.id, c);
+  return c;
+}
 function renderList() {
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-  filtered = notes.filter(n => !terms.length || terms.every(t => (n.title + '\n' + n.body).toLowerCase().includes(t)))
-                  .sort(noteOrder);
+  filtered = notes.filter(n => !terms.length || terms.every(t => rowFor(n).lc.includes(t))).sort(noteOrder);
   openLi = null;
-  list.innerHTML = filtered.map(n => `<li class="item${n.id === cur ? ' sel' : ''}" data-id="${esc(n.id)}"><button class="swdel" data-del tabindex="-1">Delete</button><div class="sw"><div class="t">${n.pinned ? '<span class="pin" aria-label="Pinned">●</span>' : ''}${esc(n.title || 'Untitled')}</div><div class="s">${esc(snip(n.body)) || '&nbsp;'}</div><div class="d">${when(settings.sort === 'created' ? (n.created || n.modified) : n.modified)}</div></div></li>`).join('')
+  const top = list.scrollTop, token = ++renderToken;
+  const row = n => `<li class="item${n.id === cur ? ' sel' : ''}` + rowFor(n).html;
+  // The first rows go in straight away; the rest follow a moment later, so typing in search never waits on a long list.
+  const first = Math.max(FIRST_ROWS, filtered.findIndex(n => n.id === cur) + 20);
+  list.innerHTML = filtered.slice(0, first).map(row).join('')
     || `<li class="none">${q.trim() ? `No matches. Press Return to create “${esc(q.trim())}”.` : 'No notes yet. Type a title above and press Return.'}</li>`;
+  list.scrollTop = top;
+  if (filtered.length > first) setTimeout(() => { if (token === renderToken) { list.insertAdjacentHTML('beforeend', filtered.slice(first).map(row).join('')); list.scrollTop = top; } }, 60);
 }
-const renderSoon = later(renderList, 300);
+let renderToken = 0;
+const FIRST_ROWS = 60;
+const renderSoon = later(() => afterScroll(renderList), 300);
 function markSel() { list.querySelectorAll('.item').forEach(li => li.classList.toggle('sel', li.dataset.id === cur)); const s = list.querySelector('.sel'); if (s) s.scrollIntoView({block:'nearest'}); }
 
 function openNote(id, {edit = false} = {}) {
@@ -1079,6 +1213,7 @@ let lastTap = {};
 list.addEventListener('click', e => {
   if (Date.now() - menuAt < 600 || Date.now() - swipedAt < 400) return;
   if (e.target.closest('[data-del]')) { swipeDelete(e.target.closest('.item')); return; }
+  if (e.target.closest('[data-more]')) { const r = e.target.getBoundingClientRect(), li0 = e.target.closest('.item'); if (menu.hidden || menu.dataset.id !== li0.dataset.id) openMenu(li0.dataset.id, r.left + r.width / 2, r.bottom - 6); else closeMenu(); return; }
   if (openLi) { closeSwipe(); return; }
   const li = e.target.closest('.item'); if (!li) return;
   const id = li.dataset.id, now = Date.now();
@@ -1107,12 +1242,14 @@ list.addEventListener('touchstart', e => {
 list.addEventListener('touchmove', e => {
   if (!swp) return;
   const t = e.touches[0], dx = t.clientX - swp.x0, dy = t.clientY - swp.y0;
-  if (!swp.mode && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) swp.mode = Math.abs(dx) > Math.abs(dy) * 1.2 && (dx < 0 || swp.base) ? 'h' : 'v';
+  if (!swp.mode && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) swp.mode = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : 'v';
   if (swp.mode !== 'h') return;
   swp.li.classList.add('swiping');
   if (press) { clearTimeout(press.timer); press = null; }
   const w = swp.li.offsetWidth;
-  swp.x = Math.min(0, Math.max(-w, swp.base + dx));
+  // Left reveals Delete; right pins (or unpins), with a little resistance.
+  swp.x = swp.base ? Math.min(0, Math.max(-w, swp.base + dx)) : (dx > 0 ? Math.min(140, dx * 0.6) : Math.max(-w, dx));
+  swp.li.classList.toggle('pinning', swp.x > 0);
   const i = swInner(swp.li); i.style.transition = 'none'; i.style.transform = `translateX(${swp.x}px)`;
 }, {passive: true});
 list.addEventListener('touchend', () => {
@@ -1121,6 +1258,12 @@ list.addEventListener('touchend', () => {
   if (s.mode !== 'h') return;
   swipedAt = Date.now();
   const i = swInner(s.li), w = s.li.offsetWidth; i.style.transition = '';
+  if (s.x > 0) {
+    i.style.transform = '';
+    setTimeout(() => s.li.classList.remove('swiping', 'pinning'), 250);
+    if (s.x > 70) { const n = byId(s.li.dataset.id); if (n) { n.pinned = !n.pinned; dbx.pinsDirty = true; saveLocal(); setTimeout(renderList, 260); if (dbx.tok) dbxSoon(); } }
+    return;
+  }
   if (-s.x > w * 0.55) { i.style.transform = `translateX(${-w}px)`; openLi = null; swipeDelete(s.li); }
   else if (-s.x > 40) { i.style.transform = `translateX(${-OPEN_W}px)`; openLi = s.li; }
   else { i.style.transform = ''; if (openLi === s.li) openLi = null; setTimeout(() => { if (openLi !== s.li) s.li.classList.remove('swiping'); }, 250); }
@@ -1130,7 +1273,7 @@ list.addEventListener('scroll', closeSwipe, {passive: true});
 /* long-press (or right-click) menu on a note in the list */
 let menuAt = 0, press = null;
 const menu = document.createElement('div'); menu.id = 'menu'; menu.hidden = true; menu.setAttribute('role', 'menu'); document.body.appendChild(menu);
-const ITEMS = [['edit', 'Edit'], ['pin', 'Pin'], ['full', 'Full screen'], ['rename', 'Rename'], ['share', 'Share'], ['copy', 'Copy text'], ['dup', 'Duplicate'], ['hist', 'History'], ['del', 'Delete']];
+const ITEMS = [['edit', 'Edit'], ['pin', 'Pin'], ['full', 'Full screen'], ['rename', 'Rename'], ['find', 'Find in note'], ['share', 'Share'], ['copy', 'Copy text'], ['dup', 'Duplicate'], ['hist', 'History'], ['del', 'Delete']];
 function openMenu(id, x, y) {
   const n = byId(id); if (!n) return;
   menuAt = Date.now();
@@ -1161,6 +1304,7 @@ menu.addEventListener('click', async e => {
   if (a === 'edit') { openNote(id, {edit: true}); }
   else if (a === 'pin') { n.pinned = !n.pinned; dbx.pinsDirty = true; saveLocal(); renderList(); if (dbx.tok) dbxSoon(); }
   else if (a === 'full') { openNote(id, {edit: true}); setFocus(true); }
+  else if (a === 'find') { openNote(id); openFind(); }
   else if (a === 'rename') { openNote(id); titleIn.focus(); titleIn.select(); }
   else if (a === 'share') {
     if (navigator.share) { try { await navigator.share({title: n.title, text: n.body}); } catch (err) {} }
@@ -1195,14 +1339,25 @@ const handle = $('#handle');
 const lay = LS.get('aroundnote.layout', {sideW: 300, listH: 40});
 function applyLayout() { html.style.setProperty('--sideW', lay.sideW + 'px'); html.style.setProperty('--listH', lay.listH + '%'); }
 applyLayout();
+let lastHandleTap = 0;
 handle.addEventListener('pointerdown', e => {
   e.preventDefault(); handle.setPointerCapture(e.pointerId); handle.classList.add('drag');
+  const vert = isPhone() || document.body.classList.contains('ltop');
+  const typingNote = document.activeElement === doc, y0 = e.clientY, startH = lay.listH;
+  let moved = false, pct = lay.listH;
   const move = ev => {
-    if (isPhone() || document.body.classList.contains('ltop')) { const h = parseFloat(getComputedStyle(html).getPropertyValue('--vh')) || innerHeight; lay.listH = Math.round(Math.max(12, Math.min(80, (ev.clientY - 11) / h * 100))); }
+    if (Math.abs(ev.clientY - y0) > 4 || Math.abs(ev.clientX - e.clientX) > 4) moved = true;
+    if (vert) { const h = parseFloat(getComputedStyle(html).getPropertyValue('--vh')) || innerHeight; pct = (ev.clientY - 11) / h * 100; lay.listH = Math.round(Math.max(12, Math.min(80, pct))); }
     else lay.sideW = Math.round(Math.max(200, Math.min(innerWidth * .6, ev.clientX - 3)));
     applyLayout();
   };
-  const up = () => { handle.classList.remove('drag'); handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up); LS.set('aroundnote.layout', lay); };
+  const up = ev => {
+    handle.classList.remove('drag'); handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
+    if (vert && moved && pct < 8 && cur) { lay.listH = startH; applyLayout(); setFocus(true); }   // dragged to the top: full-screen writing, the list keeps its height for later
+    else if (vert && moved && typingNote && ev && ev.clientY - y0 > 20) doc.blur();          // pulled down while typing: put the keyboard away
+    if (!moved) { const now = Date.now(); if (now - lastHandleTap < 350 && cur) setFocus(true); lastHandleTap = now; }  // double-tap: full screen
+    LS.set('aroundnote.layout', lay);
+  };
   handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
 });
 
@@ -1295,6 +1450,7 @@ function renderAppearance() {
   ${t.builtin ? '<p class="hint">Built-in themes stay as they are. Make a copy to change colours, font and spacing.</p>' : ''}
   <h3>Layout</h3>
   <div class="grid"><label class="w">Sort notes by <select id="gsort">${[['', 'Date Edited'], ['title', 'Title'], ['created', 'Date Created']].map(([v, l]) => `<option value="${v}"${(settings.sort || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+  <div class="grid"><label class="w"><input type="checkbox" id="gfmt"${settings.fmtBar === false ? '' : ' checked'}> Formatting bar above the keyboard (phones)</label></div>
   <div class="grid"><label class="w">Note list <select id="glayout"><option value=""${settings.layout === 'top' ? '' : ' selected'}>Auto, based on width</option><option value="top"${settings.layout === 'top' ? ' selected' : ''}>Always on top</option></select></label></div>
   <h3>Font for all themes</h3>
   <div class="grid"><label class="w">Font <select id="gfont"><option value="">Theme's own (${esc(t.font)})</option>${Object.keys(FONTS).filter(f => f !== 'Custom').map(f => `<option${f === settings.font ? ' selected' : ''}>${f}</option>`).join('')}</select></label></div>
@@ -1327,6 +1483,7 @@ panel.addEventListener('click', e => {
 });
 panel.addEventListener('input', e => {
   const el = e.target;
+  if (el.id === 'gfmt') { settings.fmtBar = el.checked; applyTheme(); touchSettings(); return; }
   if (el.id === 'gsort') { settings.sort = el.value; touchSettings(); renderList(); return; }
   if (el.id === 'glayout') { settings.layout = el.value; applyTheme(); touchSettings(); return; }
   if (el.id === 'gfont') { settings.font = el.value; applyTheme(); touchSettings(); return; }
@@ -1648,6 +1805,14 @@ let pulled = false;
 async function pullEntries(entries, full) {
   const seen = new Set();
   let pinsEntry = null;
+  // Download new and changed notes six at a time, so a first sync of a big library takes seconds rather than minutes.
+  const folderLc = dbx.folder.toLowerCase();
+  const need = entries.filter(e => e['.tag'] === 'file' && TEXT.test(e.name) && !e.name.startsWith('.') && e.path_lower.slice(0, e.path_lower.lastIndexOf('/')) === folderLc
+    && (() => { const nid = noteByDbx(e.id, e.path_lower), m = nid && dbx.map[nid]; return !(m && m.rev === e.rev && byId(nid)); })());
+  const got = new Map(); let ix = 0;
+  await Promise.all(Array.from({length: Math.min(6, need.length)}, async () => {
+    while (ix < need.length) { const e = need[ix++]; got.set(e.id + e.rev, await dbxCall('content', 'files/download', {arg: {path: e.id}, raw: true})); }
+  }));
   for (const e of entries) {
     if (e['.tag'] === 'folder') continue;
     if (e['.tag'] === 'deleted') {
@@ -1669,7 +1834,7 @@ async function pullEntries(entries, full) {
       if (n0.modified === m.synced && Math.abs(n0.modified - cm) > 1500) { n0.modified = cm; m.synced = cm; if (n0.created > cm) n0.created = cm; pulled = true; }
       renameFromFile(nid, e.name); continue;
     }
-    const raw = await dbxCall('content', 'files/download', {arg: {path: e.id}, raw: true});
+    const raw = got.has(e.id + e.rev) ? got.get(e.id + e.rev) : await dbxCall('content', 'files/download', {arg: {path: e.id}, raw: true});
     const crlf = /\r\n/.test(raw), body = raw.replace(/\r\n?/g, '\n');
     const when = editDate(e);
     if (!nid) {
@@ -1753,6 +1918,7 @@ function describeErr(e) {
 }
 async function dbxSync() {
   if (!dbx.tok || !DBX_KEY || !dbx.folderChosen) return;
+  if (Date.now() < scrollingUntil) { afterScroll(dbxSync); return; }
   if (running) { again = true; return; }
   running = true; setStatus('dbxsync');
   try {
@@ -1772,7 +1938,7 @@ async function dbxSync() {
     dbx.err = describeErr(e);
     setStatus(e && e.offline ? 'dbxoff' : 'dbxerr');
   } finally {
-    dbxSave(); if (pulled) { pulled = false; saveLocal(); renderList(); }
+    dbxSave(); if (pulled) { pulled = false; saveLocal(); afterScroll(() => { renderList(); const sel = list.querySelector('.sel'); if (sel && !list.matches(':hover')) sel.scrollIntoView({block: 'nearest'}); }); }
     running = false;
     if (again) { again = false; setTimeout(dbxSync, 300); }
   }
@@ -1809,7 +1975,7 @@ function dbxDialog(msg) {
     <p class="hint">If connecting doesn't come back here, <a href="#" id="dbxcode">use a code instead</a>.</p>
     <div id="codebox" hidden><div class="grid"><label class="w">Code <input type="text" id="dbxpaste" placeholder="Paste the code from Dropbox" autocapitalize="off" spellcheck="false"></label></div><div class="row"><button class="pill go" id="dbxuse">Connect</button></div></div>`}
   ${msg ? `<p class="hint" style="color:var(--accent)">${esc(msg)}</p>` : ''}
-  <p class="hint">App version 16</p>`);
+  <p class="hint">App version 17</p>`);
 }
 function cleanFolder(v) { v = '/' + String(v || '').trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'); return v === '/' ? '/Aroundnote' : v; }
 async function afterConnect() {

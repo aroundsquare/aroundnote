@@ -1,7 +1,7 @@
 // Aroundnote offline cache. Pages are fetched fresh when online (falling back to
 // the saved copy after a short wait or when offline), so updates show up on the
 // next launch; other files come from the cache and refresh in the background.
-const CACHE = 'aroundnote-v7';
+const CACHE = 'aroundnote-v8';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, {cache: 'reload'})))));
